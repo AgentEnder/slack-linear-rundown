@@ -63,6 +63,14 @@ export class Issue extends Model {
   })
   declare estimate?: number;
 
+  @Index('idx_issue_due_date')
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+    comment: 'Due date for the issue from Linear',
+  })
+  declare due_date?: Date;
+
   // Status
   @Column({
     type: DataType.STRING(255),

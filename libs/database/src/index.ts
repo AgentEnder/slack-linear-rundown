@@ -33,7 +33,16 @@ export {
   EncryptedConfig,
   Issue,
   UserIssueSnapshot,
+  Repository,
+  GitHubPullRequest,
+  GitHubIssue,
+  GitHubCodeReview,
+  UserGitHubSnapshot,
+  IssueGitHubLink,
+  SyncStatus,
 } from './lib/models/index.js';
+
+export type { SyncType, SyncStatusValue } from './lib/models/index.js';
 
 // Encryption utilities
 export {

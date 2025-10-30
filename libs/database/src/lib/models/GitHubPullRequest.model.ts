@@ -173,6 +173,23 @@ export class GitHubPullRequest extends Model {
   })
   declare closed_at?: Date;
 
+  // Activity tracking
+  @Index('idx_gh_pr_last_activity')
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+    comment: 'Timestamp of last PR activity (commits, comments, reviews, etc.)',
+  })
+  declare last_activity_at?: Date;
+
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    comment: 'Total number of activities on this PR',
+  })
+  declare activity_count: number;
+
   // Sync tracking
   @Column({
     type: DataType.DATE,

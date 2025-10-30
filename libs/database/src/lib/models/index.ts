@@ -19,4 +19,5 @@ export { UserGitHubSnapshot } from './UserGitHubSnapshot.model.js';
 export { IssueGitHubLink } from './IssueGitHubLink.model.js';
 
 // Sync status
-export { SyncStatus, SyncType, SyncStatusValue } from './SyncStatus.model.js';
+export { SyncStatus } from './SyncStatus.model.js';
+export type { SyncType, SyncStatusValue } from './SyncStatus.model.js';

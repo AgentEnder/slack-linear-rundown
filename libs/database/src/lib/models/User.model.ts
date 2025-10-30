@@ -74,6 +74,14 @@ export class User extends Model {
   })
   declare github_user_id?: string | null;
 
+  @Index('idx_user_github_installation_id')
+  @Column({
+    type: DataType.STRING(50),
+    allowNull: true,
+    comment: 'GitHub App installation ID for this user',
+  })
+  declare github_installation_id?: string | null;
+
   @Column({
     type: DataType.TEXT,
     allowNull: true,
