@@ -32,7 +32,7 @@ interface DeliverySummary {
  * @param slackClient - Initialized Slack client
  * @param linearClient - Initialized Linear client
  * @param schedule - Cron expression for schedule (default: '0 9 * * 1' - Monday 9AM)
- * @param options - Optional configuration (encryptionKey, sharedGitHubToken)
+ * @param options - Optional configuration (encryptionKey, GitHub tokens/app credentials)
  * @returns cron.ScheduledTask - The scheduled task (can be stopped with task.stop())
  */
 export function initWeeklyReportJob(
@@ -42,6 +42,8 @@ export function initWeeklyReportJob(
   options?: {
     encryptionKey?: string;
     sharedGitHubToken?: string;
+    githubAppId?: string;
+    githubAppPrivateKeyPath?: string;
   }
 ): cron.ScheduledTask {
   logger.info('Initializing weekly report job', { schedule });
@@ -74,7 +76,7 @@ export function initWeeklyReportJob(
  *
  * @param slackClient - Initialized Slack client
  * @param linearClient - Initialized Linear client
- * @param options - Optional configuration (encryptionKey, sharedGitHubToken)
+ * @param options - Optional configuration (encryptionKey, GitHub tokens/app credentials)
  */
 export async function runWeeklyReport(
   slackClient: SlackClient,
@@ -82,6 +84,8 @@ export async function runWeeklyReport(
   options?: {
     encryptionKey?: string;
     sharedGitHubToken?: string;
+    githubAppId?: string;
+    githubAppPrivateKeyPath?: string;
   }
 ): Promise<DeliverySummary> {
   const startTime = new Date();

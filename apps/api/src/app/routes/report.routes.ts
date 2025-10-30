@@ -6,6 +6,7 @@ import { User, EncryptedConfigService } from '@slack-linear-rundown/database';
 import * as ReportDeliveryService from '../services/report-delivery.service.js';
 import * as ReportGenerationService from '../services/report-generation.service.js';
 import * as ReportCacheService from '../services/report-cache.service.js';
+import { reportProgressManager, ProgressEmitter } from '../services/report-progress.service.js';
 import { logger } from '../utils/logger.js';
 import { environment } from '../../environment/environment.js';
 
@@ -171,6 +172,23 @@ reportRouter.post('/trigger-report', async (req: Request, res: Response): Promis
  */
 const PreviewReportSchema = z.object({
   userId: z.number().int().positive(),
+  forceRegenerate: z.boolean().optional(),
+});
+
+/**
+ * GET /api/preview-report/:userId/progress
+ * Server-Sent Events endpoint for real-time report generation progress
+ */
+reportRouter.get('/preview-report/:userId/progress', (req: Request, res: Response): void => {
+  const userId = parseInt(req.params.userId, 10);
+
+  if (isNaN(userId)) {
+    res.status(400).json({ error: 'Invalid userId' });
+    return;
+  }
+
+  logger.info('SSE connection established for report progress', { userId });
+  reportProgressManager.registerConnection(userId, res);
 });
 
 /**
@@ -194,7 +212,7 @@ reportRouter.post('/preview-report', async (req: Request, res: Response): Promis
       return;
     }
 
-    const { userId } = parseResult.data;
+    const { userId, forceRegenerate } = parseResult.data;
 
     // Get credentials from database or environment
     const linearApiKey = await getConfigValue('LINEAR_API_KEY');
@@ -218,35 +236,54 @@ reportRouter.post('/preview-report', async (req: Request, res: Response): Promis
       return;
     }
 
-    logger.info('Generating report preview', { userId });
+    logger.info('Generating report preview', { userId, forceRegenerate });
 
-    // Get GitHub token and encryption key
+    // Get GitHub configuration and encryption key
     const githubToken = await getConfigValue('GITHUB_TOKEN');
     const encryptionKey = await getConfigValue('ENCRYPTION_KEY');
+    const githubAppId = await getConfigValue('GITHUB_APP_ID');
+    const githubAppPrivateKeyPath = await getConfigValue('GITHUB_APP_PRIVATE_KEY_PATH');
 
-    // Check cache first
-    let reportResult = ReportCacheService.getCachedReport(userId);
+    // Check cache first (unless force regenerate is requested)
+    let reportResult = forceRegenerate ? null : ReportCacheService.getCachedReport(userId);
 
     if (!reportResult) {
-      // Cache miss - generate new report
+      // Cache miss - generate new report with progress tracking
+      // Steps: init, linear, linear-sync, github (1 + 4 internal calls), github-sync, correlate, format
+      // Total: 11 steps when GitHub is enabled (init + linear + linear-sync + 5 github calls + github-sync + correlate + format)
+      // Note: If GitHub is disabled or cached, there will be fewer steps, but progress will simply move faster
+      const progressEmitter = new ProgressEmitter(userId, 11);
       const linearClient = new LinearClient({ apiKey: linearApiKey });
-      reportResult = await ReportGenerationService.generateReportForUser(
-        user,
-        linearClient,
-        {
-          encryptionKey: encryptionKey || undefined,
-          sharedGitHubToken: githubToken || undefined,
-        }
-      );
 
-      // Store in cache for future requests
-      ReportCacheService.setCachedReport(userId, reportResult);
+      try {
+        reportResult = await ReportGenerationService.generateReportForUser(
+          user,
+          linearClient,
+          {
+            encryptionKey: encryptionKey || undefined,
+            sharedGitHubToken: githubToken || undefined,
+            githubAppId: githubAppId || undefined,
+            githubAppPrivateKeyPath: githubAppPrivateKeyPath || undefined,
+            progressEmitter,
+            skipGitHubCache: forceRegenerate || false,
+          }
+        );
 
-      logger.info('Report preview generated and cached', {
-        userId,
-        issuesCount: reportResult.issuesCount,
-        inCooldown: reportResult.inCooldown,
-      });
+        // Store in cache for future requests
+        ReportCacheService.setCachedReport(userId, reportResult);
+
+        logger.info('Report preview generated and cached', {
+          userId,
+          issuesCount: reportResult.issuesCount,
+        });
+
+        // Send completion event
+        progressEmitter.complete(true);
+      } catch (error) {
+        // Send failure event
+        progressEmitter.complete(false, error instanceof Error ? error.message : 'Unknown error');
+        throw error;
+      }
     }
 
     res.status(200).json({
@@ -254,7 +291,6 @@ reportRouter.post('/preview-report', async (req: Request, res: Response): Promis
       preview: {
         reportText: reportResult.reportText,
         issuesCount: reportResult.issuesCount,
-        inCooldown: reportResult.inCooldown,
         periodStart: reportResult.periodStart,
         periodEnd: reportResult.periodEnd,
       },

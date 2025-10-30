@@ -33,26 +33,28 @@ router.get('/', async (req: Request, res: Response) => {
  * GET /api/sync-status/:syncType
  * Get detailed status for a specific sync type
  */
-router.get('/:syncType', async (req: Request, res: Response) => {
+router.get('/:syncType', async (req: Request, res: Response): Promise<void> => {
   try {
     const syncType = req.params.syncType as SyncType;
 
     // Validate sync type
     const validTypes: SyncType[] = ['linear_issues', 'github_data', 'slack_users'];
     if (!validTypes.includes(syncType)) {
-      return res.status(400).json({
+      res.status(400).json({
         error: 'Invalid sync type',
         validTypes,
       });
+      return;
     }
 
     const status = await SyncStatusService.getSyncStatus(syncType);
 
     if (!status) {
-      return res.status(404).json({
+      res.status(404).json({
         error: 'Sync status not found',
         syncType,
       });
+      return;
     }
 
     res.json(status);

@@ -437,6 +437,57 @@ adminRouter.put(
 );
 
 /**
+ * POST /api/admin/users/:userId/github/disconnect
+ * Admin endpoint to disconnect a user's GitHub integration
+ */
+adminRouter.post(
+  '/admin/users/:userId/github/disconnect',
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = parseInt(req.params.userId, 10);
+      if (isNaN(userId) || userId <= 0) {
+        res.status(400).json({ error: 'Invalid userId parameter' });
+        return;
+      }
+
+      const user = await User.findByPk(userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+
+      // Clear all GitHub-related fields
+      await user.update({
+        github_access_token: null,
+        github_refresh_token: null,
+        github_token_expires_at: null,
+        github_connected_at: null,
+        github_scopes: null,
+        github_username: null,
+        github_user_id: null,
+      });
+
+      logger.info(`Admin disconnected GitHub for user ${userId}`, {
+        userId,
+        userEmail: user.email,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'User GitHub connection removed',
+        userId,
+      });
+    } catch (error) {
+      logger.error('Error disconnecting user GitHub', { error });
+      res.status(500).json({
+        error: 'Failed to disconnect GitHub',
+        message: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  }
+);
+
+/**
  * GET /api/admin/deliveries
  * Get report delivery history with optional filters
  * Query params: status?, userId?, days?

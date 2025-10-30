@@ -8,6 +8,14 @@ import { Router } from 'express';
 import { requireJWTAuth } from '../middleware/jwt-auth';
 import * as IssueSyncService from '../services/issue-sync.service';
 import { logger } from '../utils/logger';
+import { revokeGitHubToken, decrypt, type GitHubOAuthConfig } from '@slack-linear-rundown/auth';
+import {
+  GitHubPullRequest,
+  Repository,
+  UserGitHubSnapshot,
+  IssueGitHubLink,
+  Issue,
+} from '@slack-linear-rundown/database';
 
 const router = Router();
 
@@ -185,10 +193,49 @@ router.get('/user/github/status', requireJWTAuth, async (req, res) => {
 /**
  * POST /api/user/github/disconnect
  * Disconnect GitHub account for current user
+ *
+ * This revokes the OAuth token on GitHub's side, forcing the user
+ * to re-authorize the app on next connection.
  */
 router.post('/user/github/disconnect', requireJWTAuth, async (req, res) => {
   try {
     const user = req.user!;
+
+    // Revoke token on GitHub's side if we have one
+    if (user.github_access_token) {
+      try {
+        const encryptionKey = process.env.ENCRYPTION_KEY;
+        if (!encryptionKey) {
+          throw new Error('ENCRYPTION_KEY not configured');
+        }
+
+        // Decrypt the access token
+        const accessToken = decrypt(user.github_access_token, encryptionKey);
+
+        // Get OAuth config
+        const githubOAuthConfig: GitHubOAuthConfig = {
+          clientId: process.env.GITHUB_APP_CLIENT_ID!,
+          clientSecret: process.env.GITHUB_APP_CLIENT_SECRET!,
+          redirectUri: process.env.GITHUB_OAUTH_REDIRECT_URI || `${process.env.API_URL}/auth/github/callback`,
+        };
+
+        // Revoke the token on GitHub
+        await revokeGitHubToken(accessToken, githubOAuthConfig);
+
+        logger.info('GitHub token revoked on GitHub side', {
+          userId: user.id,
+          githubUsername: user.github_username,
+        });
+      } catch (revokeError) {
+        // Log the error but continue with local cleanup
+        // Token might already be revoked or expired
+        logger.warn('Failed to revoke GitHub token (continuing with local cleanup)', {
+          userId: user.id,
+          githubUsername: user.github_username,
+          error: revokeError instanceof Error ? revokeError.message : 'Unknown error',
+        });
+      }
+    }
 
     // Clear all GitHub-related fields
     user.github_access_token = null;
@@ -218,6 +265,170 @@ router.post('/user/github/disconnect', requireJWTAuth, async (req, res) => {
     res.status(500).json({
       error: 'Internal Server Error',
       message: 'Failed to disconnect GitHub account.',
+    });
+  }
+});
+
+/**
+ * GET /api/user/github/prs
+ * Get user's GitHub pull requests organized by category
+ */
+router.get('/user/github/prs', requireJWTAuth, async (req, res) => {
+  try {
+    const userId = req.userId!;
+
+    // Get the latest snapshot date for this user
+    const latestSnapshot = await UserGitHubSnapshot.findOne({
+      where: { user_id: userId },
+      order: [['snapshot_date', 'DESC']],
+    });
+
+    if (!latestSnapshot) {
+      res.json({
+        activePRs: [],
+        mergedPRs: [],
+        stalePRs: [],
+      });
+      return;
+    }
+
+    // Fetch PRs with repository information
+    const activePRSnapshots = await UserGitHubSnapshot.findAll({
+      where: {
+        user_id: userId,
+        category: 'active_pr',
+        snapshot_date: latestSnapshot.snapshot_date,
+      },
+      include: [
+        {
+          model: GitHubPullRequest,
+          as: 'pull_request',
+          required: true,
+          include: [
+            {
+              model: Repository,
+              as: 'repository',
+              required: true,
+            },
+            {
+              model: IssueGitHubLink,
+              as: 'linked_issues',
+              required: false,
+              include: [
+                {
+                  model: Issue,
+                  as: 'linear_issue',
+                  required: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const mergedPRSnapshots = await UserGitHubSnapshot.findAll({
+      where: {
+        user_id: userId,
+        category: 'completed_pr',
+        snapshot_date: latestSnapshot.snapshot_date,
+      },
+      include: [
+        {
+          model: GitHubPullRequest,
+          as: 'pull_request',
+          required: true,
+          include: [
+            {
+              model: Repository,
+              as: 'repository',
+              required: true,
+            },
+            {
+              model: IssueGitHubLink,
+              as: 'linked_issues',
+              required: false,
+              include: [
+                {
+                  model: Issue,
+                  as: 'linear_issue',
+                  required: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Helper to map PR to response format
+    const mapPR = (snapshot: UserGitHubSnapshot) => {
+      const pr = snapshot.pull_request!;
+      const repo = pr.repository!;
+      const linkedIssueLink = pr.linked_issues?.[0];
+      const linkedIssue = linkedIssueLink?.linear_issue;
+
+      return {
+        id: pr.id,
+        number: pr.number,
+        title: pr.title,
+        url: `https://github.com/${repo.owner}/${repo.name}/pull/${pr.number}`,
+        state: pr.state,
+        created_at: pr.created_at.toISOString(),
+        updated_at: pr.updated_at.toISOString(),
+        merged_at: pr.merged_at?.toISOString(),
+        closed_at: pr.closed_at?.toISOString(),
+        last_activity_at: pr.last_activity_at?.toISOString(),
+        repo_name: repo.name,
+        repo_owner: repo.owner,
+        additions: pr.additions,
+        deletions: pr.deletions,
+        changed_files: pr.changed_files,
+        is_draft: pr.is_draft,
+        linear_issue_id: linkedIssue?.linear_id,
+        linear_issue_identifier: linkedIssue?.identifier,
+      };
+    };
+
+    const activePRs = activePRSnapshots.map(mapPR);
+    const mergedPRs = mergedPRSnapshots.map(mapPR);
+
+    // Calculate stale PRs (active PRs with no activity in 14+ days)
+    const now = new Date();
+    const twoWeeksAgo = new Date(now);
+    twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
+
+    const stalePRs = activePRs.filter((pr) => {
+      const lastActivity = new Date(pr.last_activity_at || pr.updated_at);
+      return lastActivity < twoWeeksAgo;
+    });
+
+    const recentActivePRs = activePRs.filter((pr) => {
+      const lastActivity = new Date(pr.last_activity_at || pr.updated_at);
+      return lastActivity >= twoWeeksAgo;
+    });
+
+    logger.info('Fetched user GitHub PRs', {
+      userId,
+      activeCount: recentActivePRs.length,
+      mergedCount: mergedPRs.length,
+      staleCount: stalePRs.length,
+    });
+
+    res.json({
+      activePRs: recentActivePRs,
+      mergedPRs,
+      stalePRs,
+    });
+  } catch (error) {
+    logger.error('Failed to fetch user GitHub PRs', {
+      error: error instanceof Error ? error.message : 'Unknown error',
+      userId: req.userId,
+    });
+
+    res.status(500).json({
+      error: 'Internal Server Error',
+      message: 'Failed to fetch GitHub PRs.',
     });
   }
 });

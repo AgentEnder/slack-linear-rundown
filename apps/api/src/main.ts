@@ -201,6 +201,8 @@ async function startServer(): Promise<void> {
       const reportSchedule = await getConfigValue('REPORT_SCHEDULE');
       const githubToken = await getConfigValue('GITHUB_TOKEN');
       const encryptionKey = await getConfigValue('ENCRYPTION_KEY');
+      const githubAppId = await getConfigValue('GITHUB_APP_ID');
+      const githubAppPrivateKeyPath = await getConfigValue('GITHUB_APP_PRIVATE_KEY_PATH');
 
       // Only initialize jobs if credentials are available
       if (!slackBotToken) {
@@ -235,6 +237,8 @@ async function startServer(): Promise<void> {
           {
             encryptionKey: encryptionKey || undefined,
             sharedGitHubToken: githubToken || undefined,
+            githubAppId: githubAppId || undefined,
+            githubAppPrivateKeyPath: githubAppPrivateKeyPath || undefined,
           }
         );
 

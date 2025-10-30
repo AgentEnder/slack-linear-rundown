@@ -12,7 +12,9 @@ const EnvironmentSchema = z.object({
 
   // OAuth - required for Sign in with Slack
   SLACK_CLIENT_ID: z.string().min(1, 'SLACK_CLIENT_ID is required for OAuth'),
-  SLACK_CLIENT_SECRET: z.string().min(1, 'SLACK_CLIENT_SECRET is required for OAuth'),
+  SLACK_CLIENT_SECRET: z
+    .string()
+    .min(1, 'SLACK_CLIENT_SECRET is required for OAuth'),
 
   // Optional with defaults
   DATABASE_PATH: z.string().default('./data/rundown.db'),
@@ -32,9 +34,13 @@ const EnvironmentSchema = z.object({
   ENCRYPTION_KEY: z.string().optional(),
 
   // Optional - GitHub App OAuth (for user-specific GitHub connections)
-  GITHUB_APP_CLIENT_ID: z.string().optional(),
-  GITHUB_APP_CLIENT_SECRET: z.string().optional(),
-  GITHUB_OAUTH_REDIRECT_URI: z.string().optional(), // Falls back to API_URL/auth/github/callback
+  GITHUB_APP_CLIENT_ID: z.string(),
+  GITHUB_APP_CLIENT_SECRET: z.string(),
+
+  // Optional - GitHub App Installation (for app-level authentication)
+  // Note: Installation ID is stored per-user in the database, not in environment
+  GITHUB_APP_ID: z.string(),
+  GITHUB_APP_PRIVATE_KEY_PATH: z.string(), // Path to .pem file
 
   // Optional - Shared GitHub token (fallback if user hasn't connected GitHub)
   GITHUB_TOKEN: z.string().optional(),

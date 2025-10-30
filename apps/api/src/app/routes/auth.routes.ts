@@ -21,8 +21,9 @@ import {
   type GitHubOAuthState,
   encrypt,
 } from '@slack-linear-rundown/auth';
-import { User, EncryptedConfigService } from '@slack-linear-rundown/database';
+import { User } from '@slack-linear-rundown/database';
 import { logger } from '../utils/logger';
+import { environment } from '../../environment/environment';
 
 const router = Router();
 
@@ -71,7 +72,9 @@ router.get('/slack', (req: Request, res: Response) => {
     const oauthConfig: OAuthConfig = {
       clientId: process.env.SLACK_CLIENT_ID!,
       clientSecret: process.env.SLACK_CLIENT_SECRET!,
-      redirectUri: process.env.SLACK_OAUTH_REDIRECT_URI || `${process.env.API_URL}/auth/slack/callback`,
+      redirectUri:
+        process.env.SLACK_OAUTH_REDIRECT_URI ||
+        `${process.env.API_URL}/auth/slack/callback`,
     };
 
     const authUrl = buildAuthorizationUrl(
@@ -114,7 +117,9 @@ router.get('/slack/callback', async (req: Request, res: Response) => {
     const oauthConfig: OAuthConfig = {
       clientId: process.env.SLACK_CLIENT_ID!,
       clientSecret: process.env.SLACK_CLIENT_SECRET!,
-      redirectUri: process.env.SLACK_OAUTH_REDIRECT_URI || `${process.env.API_URL}/auth/slack/callback`,
+      redirectUri:
+        process.env.SLACK_OAUTH_REDIRECT_URI ||
+        `${process.env.API_URL}/auth/slack/callback`,
     };
 
     // Exchange code for tokens
@@ -149,14 +154,20 @@ router.get('/slack/callback', async (req: Request, res: Response) => {
         slack_real_name: idToken.name,
         is_active: true,
       });
-      logger.info('Created new user from OAuth', { userId: user.id, slackUserId });
+      logger.info('Created new user from OAuth', {
+        userId: user.id,
+        slackUserId,
+      });
     } else {
       // Update existing user
       user.slack_user_id = slackUserId;
       if (idToken.name) user.slack_real_name = idToken.name;
       user.is_active = true;
       await user.save();
-      logger.info('Updated existing user from OAuth', { userId: user.id, slackUserId });
+      logger.info('Updated existing user from OAuth', {
+        userId: user.id,
+        slackUserId,
+      });
     }
 
     // Generate JWT tokens
@@ -189,7 +200,10 @@ router.get('/slack/callback', async (req: Request, res: Response) => {
 
     // Redirect to original destination or default
     const redirectTo = storedState.redirectTo || '/';
-    logger.info('OAuth successful, redirecting user', { userId: user.id, redirectTo });
+    logger.info('OAuth successful, redirecting user', {
+      userId: user.id,
+      redirectTo,
+    });
     return res.redirect(redirectTo);
   } catch (error) {
     logger.error('OAuth callback failed', { error });
@@ -254,12 +268,15 @@ router.post('/logout', (_req: Request, res: Response) => {
  * Initiate GitHub OAuth flow - redirect user to GitHub
  * Requires authenticated user (JWT cookie)
  */
-router.get('/github', (req: Request, res: Response) => {
+router.get('/github', (req: Request, res: Response): void => {
   try {
     // Verify user is authenticated
     const accessToken = req.cookies.accessToken;
     if (!accessToken) {
-      return res.status(401).json({ error: 'Not authenticated. Please sign in with Slack first.' });
+      res
+        .status(401)
+        .json({ error: 'Not authenticated. Please sign in with Slack first.' });
+      return;
     }
 
     const redirectTo = (req.query.redirect as string) || undefined;
@@ -272,9 +289,9 @@ router.get('/github', (req: Request, res: Response) => {
     } as any);
 
     const githubOAuthConfig: GitHubOAuthConfig = {
-      clientId: process.env.GITHUB_APP_CLIENT_ID!,
-      clientSecret: process.env.GITHUB_APP_CLIENT_SECRET!,
-      redirectUri: process.env.GITHUB_OAUTH_REDIRECT_URI || `${process.env.API_URL}/auth/github/callback`,
+      clientId: environment.GITHUB_APP_CLIENT_ID,
+      clientSecret: environment.GITHUB_APP_CLIENT_SECRET,
+      redirectUri: `${environment.API_URL}/auth/github/callback`,
     };
 
     const authUrl = buildGitHubAuthorizationUrl(
@@ -316,25 +333,34 @@ router.get('/github/callback', async (req: Request, res: Response) => {
     // Verify user is authenticated (must be signed in with Slack first)
     const accessToken = req.cookies.accessToken;
     if (!accessToken) {
-      return res.status(401).json({ error: 'Not authenticated. Please sign in with Slack first.' });
+      return res
+        .status(401)
+        .json({ error: 'Not authenticated. Please sign in with Slack first.' });
     }
 
     const jwtPayload = verifyToken(accessToken, process.env.JWT_SECRET!);
     const user = await User.findByPk(jwtPayload.userId);
 
     if (!user) {
-      logger.error('User not found for GitHub OAuth', { userId: jwtPayload.userId });
+      logger.error('User not found for GitHub OAuth', {
+        userId: jwtPayload.userId,
+      });
       return res.status(404).json({ error: 'User not found' });
     }
 
     const githubOAuthConfig: GitHubOAuthConfig = {
       clientId: process.env.GITHUB_APP_CLIENT_ID!,
       clientSecret: process.env.GITHUB_APP_CLIENT_SECRET!,
-      redirectUri: process.env.GITHUB_OAUTH_REDIRECT_URI || `${process.env.API_URL}/auth/github/callback`,
+      redirectUri:
+        process.env.GITHUB_OAUTH_REDIRECT_URI ||
+        `${process.env.API_URL}/auth/github/callback`,
     };
 
     // Exchange code for tokens
-    const tokens = await exchangeGitHubCodeForToken(code as string, githubOAuthConfig);
+    const tokens = await exchangeGitHubCodeForToken(
+      code as string,
+      githubOAuthConfig
+    );
 
     // Fetch GitHub user info
     const githubUser = await fetchGitHubUserInfo(tokens.access_token);
@@ -348,7 +374,9 @@ router.get('/github/callback', async (req: Request, res: Response) => {
     // Encrypt and save tokens to user record
     const encryptionKey = process.env.ENCRYPTION_KEY;
     if (!encryptionKey) {
-      logger.error('ENCRYPTION_KEY not configured - cannot store GitHub tokens');
+      logger.error(
+        'ENCRYPTION_KEY not configured - cannot store GitHub tokens'
+      );
       return res.status(500).json({ error: 'Server configuration error' });
     }
 
