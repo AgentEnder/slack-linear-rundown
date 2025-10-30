@@ -65,7 +65,6 @@ export function setCachedReport(userId: number, report: ReportResult): void {
     userId,
     ttlMinutes: CACHE_TTL_MS / 60000,
     issuesCount: report.issuesCount,
-    inCooldown: report.inCooldown,
   });
 
   // Clean up expired entries periodically (every time we add a new entry)

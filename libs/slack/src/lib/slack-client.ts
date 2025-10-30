@@ -1,9 +1,5 @@
 import { WebClient } from '@slack/web-api';
-import type {
-  SlackUser,
-  SlackMessage,
-  SlackDeliveryResult,
-} from './types.js';
+import type { SlackUser, SlackMessage, SlackDeliveryResult } from './types.js';
 
 /**
  * Configuration options for SlackClient.
@@ -50,7 +46,9 @@ export class SlackClient {
         });
 
         if (!response.ok || !response.members) {
-          throw new Error(`Failed to fetch users: ${response.error || 'Unknown error'}`);
+          throw new Error(
+            `Failed to fetch users: ${response.error || 'Unknown error'}`
+          );
         }
 
         for (const member of response.members) {
@@ -108,7 +106,9 @@ export class SlackClient {
       if (!conversationResponse.ok || !conversationResponse.channel) {
         return {
           success: false,
-          error: `Failed to open conversation: ${conversationResponse.error || 'Unknown error'}`,
+          error: `Failed to open conversation: ${
+            conversationResponse.error || 'Unknown error'
+          }`,
         };
       }
 
@@ -119,12 +119,16 @@ export class SlackClient {
         channel: channelId,
         text: message.text,
         ...(message.blocks && { blocks: message.blocks }),
+        unfurl_links: false,
+        unfurl_media: false,
       });
 
       if (!messageResponse.ok) {
         return {
           success: false,
-          error: `Failed to send message: ${messageResponse.error || 'Unknown error'}`,
+          error: `Failed to send message: ${
+            messageResponse.error || 'Unknown error'
+          }`,
           channelId,
         };
       }
@@ -191,14 +195,20 @@ export class SlackClient {
         };
       }
 
-      if (errorMessage.includes('rate_limited') || errorMessage.includes('ratelimited')) {
+      if (
+        errorMessage.includes('rate_limited') ||
+        errorMessage.includes('ratelimited')
+      ) {
         return {
           success: false,
           error: 'Rate limit exceeded - please retry later',
         };
       }
 
-      if (errorMessage.includes('invalid_auth') || errorMessage.includes('token_revoked')) {
+      if (
+        errorMessage.includes('invalid_auth') ||
+        errorMessage.includes('token_revoked')
+      ) {
         return {
           success: false,
           error: 'Invalid or revoked authentication token',

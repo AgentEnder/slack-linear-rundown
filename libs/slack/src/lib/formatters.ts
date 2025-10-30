@@ -65,6 +65,14 @@ export function formatWeeklyReport(
     parts.push(''); // Empty line
   }
 
+  // Merged PRs (wins!)
+  if (report.githubActivity && report.githubActivity.pullRequests.merged.length > 0) {
+    const header = '🎉 Merged Pull Requests';
+    parts.push(header);
+    parts.push(formatPullRequests(report.githubActivity.pullRequests.merged));
+    parts.push(''); // Empty line
+  }
+
   // In progress issues
   if (report.issuesInProgress.length > 0) {
     const header = '🔄 Started This Week';
@@ -79,6 +87,22 @@ export function formatWeeklyReport(
     parts.push(''); // Empty line
   }
 
+  // Active PRs
+  if (report.githubActivity && report.githubActivity.pullRequests.active.length > 0) {
+    const header = '🔨 Active Pull Requests';
+    parts.push(header);
+    parts.push(formatPullRequests(report.githubActivity.pullRequests.active));
+    parts.push(''); // Empty line
+  }
+
+  // Code reviews
+  if (report.githubActivity && report.githubActivity.reviews.length > 0) {
+    const header = '👀 Code Reviews';
+    parts.push(header);
+    parts.push(formatReviews(report.githubActivity.reviews));
+    parts.push(''); // Empty line
+  }
+
   // Updated issues
   if (report.issuesUpdated.length > 0) {
     const header = '📝 Updated This Week';
@@ -90,6 +114,14 @@ export function formatWeeklyReport(
         report.linearUserId
       )
     );
+    parts.push(''); // Empty line
+  }
+
+  // Closed GitHub issues
+  if (report.githubActivity && report.githubActivity.issues.closed.length > 0) {
+    const header = '✔️ Closed GitHub Issues';
+    parts.push(header);
+    parts.push(formatGitHubIssues(report.githubActivity.issues.closed));
     parts.push(''); // Empty line
   }
 
@@ -115,16 +147,24 @@ export function formatWeeklyReport(
     report.issuesUpdated.length +
     report.otherOpenIssues.length;
 
-  if (totalIssues === 0) {
+  const totalGitHubActivity = report.githubActivity
+    ? report.githubActivity.pullRequests.merged.length +
+      report.githubActivity.pullRequests.active.length +
+      report.githubActivity.issues.closed.length +
+      report.githubActivity.reviews.length
+    : 0;
+
+  if (totalIssues === 0 && totalGitHubActivity === 0) {
     parts.push(
-      'No issues to report this week. Great job staying on top of things! 🎉'
+      'No activity to report this week. Great job staying on top of things! 🎉'
     );
   } else {
     parts.push(
       formatSummary(
         report.issuesCompleted.length,
         report.issuesInProgress.length,
-        report.otherOpenIssues.length
+        report.otherOpenIssues.length,
+        report.githubActivity
       )
     );
   }
@@ -319,7 +359,8 @@ function formatPriority(priority?: number): string {
 function formatSummary(
   completed: number,
   inProgress: number,
-  otherOpen: number
+  otherOpen: number,
+  githubActivity?: import('./types.js').GitHubActivity
 ): string {
   const parts: string[] = [];
 
@@ -327,6 +368,27 @@ function formatSummary(
   parts.push(`  • ${completed} issue${completed !== 1 ? 's' : ''} completed`);
   parts.push(`  • ${inProgress} issue${inProgress !== 1 ? 's' : ''} started`);
   parts.push(`  • ${otherOpen} other open issue${otherOpen !== 1 ? 's' : ''}`);
+
+  // Add GitHub stats if available
+  if (githubActivity) {
+    const mergedPRs = githubActivity.pullRequests.merged.length;
+    const activePRs = githubActivity.pullRequests.active.length;
+    const reviews = githubActivity.reviews.length;
+    const closedIssues = githubActivity.issues.closed.length;
+
+    if (mergedPRs > 0) {
+      parts.push(`  • ${mergedPRs} PR${mergedPRs !== 1 ? 's' : ''} merged`);
+    }
+    if (activePRs > 0) {
+      parts.push(`  • ${activePRs} active PR${activePRs !== 1 ? 's' : ''}`);
+    }
+    if (reviews > 0) {
+      parts.push(`  • ${reviews} code review${reviews !== 1 ? 's' : ''}`);
+    }
+    if (closedIssues > 0) {
+      parts.push(`  • ${closedIssues} GitHub issue${closedIssues !== 1 ? 's' : ''} closed`);
+    }
+  }
 
   return parts.join('\n');
 }
@@ -442,4 +504,160 @@ export function buildLinearSearchUrl(
   }
 
   return baseUrl;
+}
+
+/**
+ * Formats a list of GitHub pull requests.
+ *
+ * @param pullRequests - Array of pull requests to format
+ * @returns Formatted pull request list string
+ */
+function formatPullRequests(
+  pullRequests: import('./types.js').GitHubPullRequest[]
+): string {
+  const lines: string[] = [];
+
+  // Group PRs by repository
+  const grouped = new Map<string, typeof pullRequests>();
+  for (const pr of pullRequests) {
+    if (!grouped.has(pr.repository)) {
+      grouped.set(pr.repository, []);
+    }
+    grouped.get(pr.repository)!.push(pr);
+  }
+
+  // Sort repositories alphabetically
+  const sortedRepos = Array.from(grouped.keys()).sort();
+
+  for (const repo of sortedRepos) {
+    const prs = grouped.get(repo)!;
+    lines.push(`  ${repo}:`);
+
+    for (const pr of prs) {
+      let line = `    • <${pr.html_url}|#${pr.number}> - ${pr.title}`;
+
+      // Add code stats for merged PRs if available
+      if (pr.merged_at && (pr.additions !== undefined || pr.deletions !== undefined)) {
+        const stats: string[] = [];
+        if (pr.additions !== undefined) {
+          stats.push(`+${pr.additions}`);
+        }
+        if (pr.deletions !== undefined) {
+          stats.push(`-${pr.deletions}`);
+        }
+        if (stats.length > 0) {
+          line += ` [${stats.join(', ')}]`;
+        }
+      }
+
+      lines.push(line);
+    }
+
+    lines.push(''); // Empty line between repos
+  }
+
+  // Remove trailing empty line
+  if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Formats a list of GitHub issues.
+ *
+ * @param issues - Array of GitHub issues to format
+ * @returns Formatted issue list string
+ */
+function formatGitHubIssues(
+  issues: import('./types.js').GitHubIssue[]
+): string {
+  const lines: string[] = [];
+
+  // Group issues by repository
+  const grouped = new Map<string, typeof issues>();
+  for (const issue of issues) {
+    if (!grouped.has(issue.repository)) {
+      grouped.set(issue.repository, []);
+    }
+    grouped.get(issue.repository)!.push(issue);
+  }
+
+  // Sort repositories alphabetically
+  const sortedRepos = Array.from(grouped.keys()).sort();
+
+  for (const repo of sortedRepos) {
+    const repoIssues = grouped.get(repo)!;
+    lines.push(`  ${repo}:`);
+
+    for (const issue of repoIssues) {
+      let line = `    • <${issue.html_url}|#${issue.number}> - ${issue.title}`;
+
+      // Add state reason if available
+      if (issue.state_reason === 'not_planned') {
+        line += ' (closed as not planned)';
+      }
+
+      lines.push(line);
+    }
+
+    lines.push(''); // Empty line between repos
+  }
+
+  // Remove trailing empty line
+  if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Formats a list of GitHub code reviews.
+ *
+ * @param reviews - Array of code reviews to format
+ * @returns Formatted review list string
+ */
+function formatReviews(
+  reviews: import('./types.js').GitHubReview[]
+): string {
+  const lines: string[] = [];
+
+  // Group reviews by repository
+  const grouped = new Map<string, typeof reviews>();
+  for (const review of reviews) {
+    if (!grouped.has(review.repository)) {
+      grouped.set(review.repository, []);
+    }
+    grouped.get(review.repository)!.push(review);
+  }
+
+  // Sort repositories alphabetically
+  const sortedRepos = Array.from(grouped.keys()).sort();
+
+  for (const repo of sortedRepos) {
+    const repoReviews = grouped.get(repo)!;
+    lines.push(`  ${repo}:`);
+
+    for (const review of repoReviews) {
+      const stateEmoji =
+        review.state === 'APPROVED' ? '✅' :
+        review.state === 'CHANGES_REQUESTED' ? '🔄' :
+        '💬';
+
+      lines.push(
+        `    ${stateEmoji} <${review.pull_request_url}|#${review.pull_request_number}> - ${review.pull_request_title}`
+      );
+    }
+
+    lines.push(''); // Empty line between repos
+  }
+
+  // Remove trailing empty line
+  if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+
+  return lines.join('\n');
 }

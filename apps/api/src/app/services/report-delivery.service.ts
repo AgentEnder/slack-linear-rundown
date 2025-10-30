@@ -35,7 +35,7 @@ export interface DeliveryResult {
  * @param user - Database user record
  * @param slackClient - Initialized Slack client
  * @param linearClient - Initialized Linear client
- * @param options - Optional configuration (encryptionKey, sharedGitHubToken)
+ * @param options - Optional configuration (encryptionKey, GitHub tokens/app credentials)
  * @returns Promise<DeliveryResult>
  */
 export async function deliverReport(
@@ -45,6 +45,8 @@ export async function deliverReport(
   options?: {
     encryptionKey?: string;
     sharedGitHubToken?: string;
+    githubAppId?: string;
+    githubAppPrivateKeyPath?: string;
   }
 ): Promise<DeliveryResult> {
   logger.info(`Delivering report to user ${user.id} (${user.email})`);
@@ -102,7 +104,7 @@ export async function deliverReport(
       report_period_start: reportResult.periodStart.toISOString().split('T')[0],
       report_period_end: reportResult.periodEnd.toISOString().split('T')[0],
       issues_count: reportResult.issuesCount,
-      in_cooldown: reportResult.inCooldown,
+      in_cooldown: false, // Cooldown feature removed
     });
 
     if (deliveryResult.success) {
@@ -111,7 +113,6 @@ export async function deliverReport(
         userId: user.id,
         success: true,
         issuesCount: reportResult.issuesCount,
-        inCooldown: reportResult.inCooldown,
       };
     } else {
       logger.warn(`Failed to deliver report to user ${user.id}`, {

@@ -6,6 +6,10 @@ export type {
   UserReport,
   Issue,
   CooldownStatus,
+  GitHubActivity,
+  GitHubPullRequest,
+  GitHubIssue,
+  GitHubReview,
 } from './lib/types.js';
 
 // Export client
@@ -22,3 +26,13 @@ export {
 } from './lib/formatters.js';
 
 export type { LinearFilterType } from './lib/formatters.js';
+
+// Export succinct formatter
+export {
+  formatSuccinctReport,
+  sortIssuesByPriority,
+  filterActivePRs,
+  filterUrgentReviews,
+} from './lib/succinct-formatter.js';
+
+export type { SuccinctReportConfig } from './lib/succinct-formatter.js';
