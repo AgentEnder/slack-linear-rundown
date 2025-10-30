@@ -137,6 +137,29 @@ export default function Users() {
     }
   };
 
+  const disconnectGitHub = async (userId: number) => {
+    try {
+      const response = await fetch(
+        `/api/admin/users/${userId}/github/disconnect`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Failed to disconnect GitHub');
+      }
+
+      // Reload users to update the UI
+      await loadUsers();
+    } catch (error) {
+      throw error; // Re-throw so the UserTableRow can handle it
+    }
+  };
+
   const handleSelectAll = () => {
     const filteredIds = new Set(sortedUsers.map((u) => u.id));
     setSelectedUserIds(filteredIds);
@@ -360,6 +383,7 @@ export default function Users() {
           onToggleReports={toggleReports}
           onSendSuccess={(text) => setMessage({ type: 'success', text })}
           onSendError={(text) => setMessage({ type: 'error', text })}
+          onDisconnectGitHub={disconnectGitHub}
         />
       )}
 

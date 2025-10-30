@@ -1,6 +1,6 @@
 import type { Message } from '@slack-linear-rundown/shared-types';
-import { Modal } from '@slack-linear-rundown/ui-components';
-import { parseSlackMrkdwn, getMessageUserDisplay } from '@slack-linear-rundown/utils';
+import { Modal, MessageDisplay } from '@slack-linear-rundown/ui-components';
+import { getMessageUserDisplay } from '@slack-linear-rundown/utils';
 import styles from './MessageViewModal.module.css';
 
 interface MessageViewModalProps {
@@ -18,16 +18,6 @@ export function MessageViewModal({
 }: MessageViewModalProps) {
   if (!message) return null;
 
-  const renderMessageLine = (line: string, index: number) => {
-    const parsedLine = parseSlackMrkdwn(line);
-    return (
-      <div
-        key={index}
-        dangerouslySetInnerHTML={{ __html: parsedLine || '&nbsp;' }}
-      />
-    );
-  };
-
   return (
     <Modal
       isOpen={true}
@@ -35,23 +25,15 @@ export function MessageViewModal({
       title={`Message to ${getMessageUserDisplay(message)}`}
       size="lg"
       footer={
-        <>
-          <button className={styles.toggleButton} onClick={onToggleRawText}>
-            {showRawText ? 'View Rendered' : 'View Raw Text'}
-          </button>
-          <button className={styles.closeButton} onClick={onClose}>
-            Close
-          </button>
-        </>
+        <button className={styles.closeButton} onClick={onClose}>
+          Close
+        </button>
       }
     >
-      {showRawText ? (
-        <pre className={styles.rawText}>{message.message_content}</pre>
-      ) : (
-        <div className={styles.renderedMessage}>
-          {message.message_content?.split('\n').map(renderMessageLine)}
-        </div>
-      )}
+      <MessageDisplay
+        content={message.message_content || ''}
+        showControls={true}
+      />
     </Modal>
   );
 }

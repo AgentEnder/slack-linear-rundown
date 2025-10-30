@@ -1,4 +1,5 @@
-import { useState, ReactNode } from 'react';
+import { useState, useRef, ReactNode } from 'react';
+import { MessageDisplay } from '@slack-linear-rundown/ui-components';
 import styles from './ReportPreviewModal.module.css';
 
 export interface ReportPreviewModalProps {
@@ -10,6 +11,13 @@ export interface ReportPreviewModalProps {
   }) => void;
   onSendError?: (error: string) => void;
   children: (props: { onClick: () => void; disabled: boolean }) => ReactNode;
+}
+
+interface ProgressUpdate {
+  step: string;
+  message: string;
+  progress: number;
+  metadata?: Record<string, any>;
 }
 
 /**
@@ -45,17 +53,55 @@ export default function ReportPreviewModal({
     issuesCount: number;
     inCooldown: boolean;
   } | null>(null);
+  const [progress, setProgress] = useState<ProgressUpdate | null>(null);
+  const [forceRegenerate, setForceRegenerate] = useState(false);
+  const eventSourceRef = useRef<EventSource | null>(null);
 
-  const openPreview = async () => {
+  const openPreview = async (skipCache = false) => {
     setIsOpen(true);
     setLoading(true);
     setPreview(null);
+    setProgress(null);
 
     try {
+      // Set up SSE connection for progress updates
+      const eventSource = new EventSource(
+        `/api/preview-report/${userId}/progress`
+      );
+      eventSourceRef.current = eventSource;
+
+      eventSource.addEventListener('connected', () => {
+        console.log('SSE connected for preview');
+      });
+
+      eventSource.addEventListener('progress', (event) => {
+        const progressData: ProgressUpdate = JSON.parse(event.data);
+        setProgress(progressData);
+      });
+
+      eventSource.addEventListener('complete', (event) => {
+        const result = JSON.parse(event.data);
+        setProgress(null);
+        eventSource.close();
+
+        if (!result.success) {
+          onSendError?.(result.error || 'Failed to generate preview');
+          setLoading(false);
+          setIsOpen(false);
+        }
+      });
+
+      eventSource.onerror = () => {
+        console.error('SSE error');
+        setProgress(null);
+        eventSource.close();
+      };
+
+      // Trigger report generation
       const response = await fetch('/api/preview-report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId }),
+        body: JSON.stringify({ userId, forceRegenerate: skipCache }),
       });
 
       const result = await response.json();
@@ -67,7 +113,8 @@ export default function ReportPreviewModal({
           inCooldown: result.preview.inCooldown,
         });
       } else {
-        const error = result.error || result.message || 'Failed to generate preview';
+        const error =
+          result.error || result.message || 'Failed to generate preview';
         onSendError?.(error);
         setIsOpen(false);
       }
@@ -77,6 +124,9 @@ export default function ReportPreviewModal({
       setIsOpen(false);
     } finally {
       setLoading(false);
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+      }
     }
   };
 
@@ -84,6 +134,16 @@ export default function ReportPreviewModal({
     if (sending) return; // Prevent closing while sending
     setIsOpen(false);
     setPreview(null);
+    setProgress(null);
+    setForceRegenerate(false);
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+    }
+  };
+
+  const handleForceRegenerate = () => {
+    setForceRegenerate(true);
+    openPreview(true);
   };
 
   const confirmSend = async () => {
@@ -110,7 +170,9 @@ export default function ReportPreviewModal({
           setIsOpen(false);
           setPreview(null);
         } else {
-          const error = `Failed to send report: ${userResult.error || 'Unknown error'}`;
+          const error = `Failed to send report: ${
+            userResult.error || 'Unknown error'
+          }`;
           onSendError?.(error);
         }
       } else {
@@ -125,36 +187,9 @@ export default function ReportPreviewModal({
     }
   };
 
-  // Helper function to parse Slack mrkdwn links
-  const parseSlackMrkdwn = (text: string): string => {
-    // Match <url|text> format
-    let parsed = text.replace(
-      /<(https?:\/\/[^|>]+)\|([^>]+)>/g,
-      '<a href="$1" target="_blank" rel="noopener noreferrer">$2</a>'
-    );
-
-    // Match <url> format (without display text)
-    parsed = parsed.replace(
-      /<(https?:\/\/[^>]+)>/g,
-      '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>'
-    );
-
-    return parsed;
-  };
-
-  const renderPreviewLine = (line: string, index: number) => {
-    const parsedLine = parseSlackMrkdwn(line);
-    return (
-      <div
-        key={index}
-        dangerouslySetInnerHTML={{ __html: parsedLine || '&nbsp;' }}
-      />
-    );
-  };
-
   return (
     <>
-      {children({ onClick: openPreview, disabled: sending })}
+      {children({ onClick: () => openPreview(), disabled: sending })}
 
       {isOpen && (
         <div className={styles.modal} onClick={closeModal}>
@@ -176,7 +211,23 @@ export default function ReportPreviewModal({
 
             <div className={styles.modalBody}>
               {loading ? (
-                <div className={styles.loading}>Loading preview...</div>
+                <div className={styles.loading}>
+                  {progress ? (
+                    <>
+                      <div className={styles.progressBar}>
+                        <div
+                          className={styles.progressFill}
+                          style={{ width: `${progress.progress}%` }}
+                        />
+                      </div>
+                      <div className={styles.progressMessage}>
+                        {progress.message} ({progress.progress}%)
+                      </div>
+                    </>
+                  ) : (
+                    'Initializing...'
+                  )}
+                </div>
               ) : preview ? (
                 <>
                   <div className={styles.previewInfo}>
@@ -188,9 +239,10 @@ export default function ReportPreviewModal({
                       <span className={styles.cooldownBadge}>In Cooldown</span>
                     )}
                   </div>
-                  <div className={styles.previewMessage}>
-                    {preview.reportText.split('\n').map(renderPreviewLine)}
-                  </div>
+                  <MessageDisplay
+                    content={preview.reportText}
+                    showControls={true}
+                  />
                 </>
               ) : (
                 <div className={styles.empty}>No preview available</div>
@@ -205,6 +257,15 @@ export default function ReportPreviewModal({
                 type="button"
               >
                 Cancel
+              </button>
+              <button
+                onClick={handleForceRegenerate}
+                className={styles.regenerateButton}
+                disabled={loading || sending}
+                type="button"
+                title="Force regenerate report, bypassing GitHub cache"
+              >
+                {loading && forceRegenerate ? 'Regenerating...' : '🔄 Force Regenerate'}
               </button>
               <button
                 onClick={confirmSend}

@@ -17,6 +17,7 @@ export default function Configuration() {
     LINEAR_API_KEY: '',
     SLACK_SIGNING_SECRET: '',
     REPORT_SCHEDULE: '',
+    GITHUB_TOKEN: '',
   });
   const [message, setMessage] = useState<{
     type: 'success' | 'error';
@@ -90,6 +91,7 @@ export default function Configuration() {
           LINEAR_API_KEY: '',
           SLACK_SIGNING_SECRET: '',
           REPORT_SCHEDULE: '',
+          GITHUB_TOKEN: '',
         });
         // Refresh status after updating config
         fetchStatus();

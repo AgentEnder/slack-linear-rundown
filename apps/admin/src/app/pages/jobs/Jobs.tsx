@@ -101,9 +101,15 @@ export default function Jobs() {
     }
   };
 
-
   return (
     <div className={styles.container}>
+      {message && <AlertMessage {...message} />}
+
+      <ManualJobSection
+        onSendSuccess={(text) => setMessage({ type: 'success', text })}
+        onSendError={(text) => setMessage({ type: 'error', text })}
+      />
+
       <div className={styles.header}>
         <div>
           <h2>Scheduled Jobs</h2>
@@ -120,8 +126,6 @@ export default function Jobs() {
         </button>
       </div>
 
-      {message && <AlertMessage {...message} />}
-
       {loading ? (
         <LoadingState message="Loading jobs..." />
       ) : (
@@ -136,11 +140,6 @@ export default function Jobs() {
           ))}
         </div>
       )}
-
-      <ManualJobSection
-        onSendSuccess={(text) => setMessage({ type: 'success', text })}
-        onSendError={(text) => setMessage({ type: 'error', text })}
-      />
     </div>
   );
 }

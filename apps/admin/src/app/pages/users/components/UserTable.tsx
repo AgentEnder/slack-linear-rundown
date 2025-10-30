@@ -21,6 +21,7 @@ interface UserTableProps {
   onToggleReports: (userId: number, currentValue: boolean) => void;
   onSendSuccess: (message: string) => void;
   onSendError: (error: string) => void;
+  onDisconnectGitHub?: (userId: number) => Promise<void>;
 }
 
 export function UserTable({
@@ -36,6 +37,7 @@ export function UserTable({
   onToggleReports,
   onSendSuccess,
   onSendError,
+  onDisconnectGitHub,
 }: UserTableProps) {
   const allSelected = users.length > 0 && users.every((u) => selectedUserIds.has(u.id));
 
@@ -67,6 +69,7 @@ export function UserTable({
             Mapping Status{' '}
             {sortField === 'mapping' && (sortDirection === 'asc' ? '▲' : '▼')}
           </th>
+          <th>GitHub</th>
           <th onClick={() => onSort('active')} className={styles.sortable}>
             Active{' '}
             {sortField === 'active' && (sortDirection === 'asc' ? '▲' : '▼')}
@@ -86,6 +89,7 @@ export function UserTable({
             onToggleReports={() => onToggleReports(user.id, user.receive_reports)}
             onSendSuccess={onSendSuccess}
             onSendError={onSendError}
+            onDisconnectGitHub={onDisconnectGitHub}
           />
         ))}
       </tbody>

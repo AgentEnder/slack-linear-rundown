@@ -1,3 +1,4 @@
+import React from 'react';
 import type { User, MappingStatus } from '@slack-linear-rundown/shared-types';
 import { Badge } from '@slack-linear-rundown/ui-components';
 import { getUserDisplayName } from '@slack-linear-rundown/utils';
@@ -13,6 +14,7 @@ interface UserTableRowProps {
   onToggleReports: () => void;
   onSendSuccess: (message: string) => void;
   onSendError: (error: string) => void;
+  onDisconnectGitHub?: (userId: number) => Promise<void>;
 }
 
 export function UserTableRow({
@@ -23,7 +25,27 @@ export function UserTableRow({
   onToggleReports,
   onSendSuccess,
   onSendError,
+  onDisconnectGitHub,
 }: UserTableRowProps) {
+  const [disconnectingGitHub, setDisconnectingGitHub] = React.useState(false);
+
+  const handleDisconnectGitHub = async () => {
+    if (!onDisconnectGitHub) return;
+
+    if (!confirm(`Disconnect GitHub for ${getUserDisplayName(user)}? This will remove their GitHub integration.`)) {
+      return;
+    }
+
+    try {
+      setDisconnectingGitHub(true);
+      await onDisconnectGitHub(user.id);
+      onSendSuccess(`GitHub disconnected for ${getUserDisplayName(user)}`);
+    } catch (error) {
+      onSendError(error instanceof Error ? error.message : 'Failed to disconnect GitHub');
+    } finally {
+      setDisconnectingGitHub(false);
+    }
+  };
   return (
     <tr className={isSelected ? styles.selectedRow : ''}>
       <td className={styles.checkboxCell}>
@@ -40,6 +62,29 @@ export function UserTableRow({
       </td>
       <td>
         <Badge variant={mappingStatus.status}>{mappingStatus.text}</Badge>
+      </td>
+      <td>
+        <div className={styles.githubCell}>
+          <Badge variant={user.github_connected_at ? 'success' : 'inactive'}>
+            {user.github_connected_at ? (
+              <span title={`GitHub: @${user.github_username}`}>
+                Connected
+              </span>
+            ) : (
+              'Not Connected'
+            )}
+          </Badge>
+          {user.github_connected_at && onDisconnectGitHub && (
+            <button
+              onClick={handleDisconnectGitHub}
+              className={styles.disconnectGithubBtn}
+              disabled={disconnectingGitHub}
+              title="Disconnect GitHub integration"
+            >
+              {disconnectingGitHub ? '...' : '×'}
+            </button>
+          )}
+        </div>
       </td>
       <td>
         <Badge variant={user.is_active ? 'success' : 'inactive'}>
