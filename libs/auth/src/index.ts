@@ -35,6 +35,7 @@ export {
   exchangeGitHubCodeForToken,
   fetchGitHubUserInfo,
   refreshGitHubToken,
+  revokeGitHubToken,
   isGitHubTokenExpired,
   type GitHubOAuthConfig,
   type GitHubOAuthState,

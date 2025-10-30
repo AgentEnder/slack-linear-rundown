@@ -191,3 +191,52 @@ export function isGitHubTokenExpired(expiresAt: Date | null): boolean {
   const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
   return new Date().getTime() > expiresAt.getTime() - EXPIRY_BUFFER_MS;
 }
+
+/**
+ * Revoke GitHub OAuth token
+ *
+ * This deletes the OAuth application grant, revoking access for the user.
+ * The user will need to re-authorize the app on next connection.
+ *
+ * @see https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-authorization
+ */
+export async function revokeGitHubToken(
+  accessToken: string,
+  config: GitHubOAuthConfig
+): Promise<void> {
+  // Create Basic auth credentials: base64(client_id:client_secret)
+  const credentials = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');
+
+  const response = await fetch(
+    `https://api.github.com/applications/${config.clientId}/token`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        Accept: 'application/vnd.github.v3+json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        access_token: accessToken,
+      }),
+    }
+  );
+
+  // 204 No Content means success
+  if (response.status === 204) {
+    return;
+  }
+
+  // 404 means token was already revoked or doesn't exist - treat as success
+  if (response.status === 404) {
+    return;
+  }
+
+  // Any other status is an error
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(
+      `GitHub token revocation failed (${response.status}): ${errorText}`
+    );
+  }
+}
