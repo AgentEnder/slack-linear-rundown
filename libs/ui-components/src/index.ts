@@ -9,3 +9,4 @@ export * from './lib/EmptyState/EmptyState';
 export * from './lib/Modal/Modal';
 export * from './lib/Table/Table';
 export * from './lib/StatsPanel/StatsPanel';
+export * from './lib/MessageDisplay/MessageDisplay';
