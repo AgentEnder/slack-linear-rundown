@@ -58,6 +58,7 @@ export interface LinearIssue {
   description?: string;
   priority: number;
   estimate?: number;
+  dueDate?: string;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

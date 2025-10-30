@@ -43,6 +43,7 @@ export const GET_ALL_ASSIGNED_ISSUES = `
           description
           priority
           estimate
+          dueDate
           createdAt
           updatedAt
           completedAt
@@ -97,6 +98,7 @@ export const GET_ISSUES_FOR_USER = `
         description
         priority
         estimate
+        dueDate
         createdAt
         updatedAt
         completedAt
