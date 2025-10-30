@@ -3,34 +3,101 @@
  *
  * Provides methods for fetching user activity, pull requests, issues, and reviews
  * from GitHub using Octokit with built-in retry logic and pagination support.
+ * Supports both token-based authentication and GitHub App installation authentication.
  */
 
 import { Octokit } from '@octokit/rest';
+import { App } from 'octokit';
+import { readFileSync } from 'fs';
+import { join, isAbsolute } from 'path';
+import { GitHubGraphQLClient } from './github-graphql-client.js';
 import type {
   GitHubClientConfig,
+  GitHubTokenConfig,
+  GitHubAppConfig,
   GitHubPullRequest,
   GitHubIssue,
   GitHubReview,
   GitHubRepository,
   GitHubUserActivity,
   GitHubSearchOptions,
-  RepositoryActivityOptions,
   RetryOptions,
 } from './types.js';
 
+/**
+ * Type guard to check if config is token-based
+ */
+function isTokenConfig(config: GitHubClientConfig): config is GitHubTokenConfig {
+  return 'token' in config;
+}
+
+/**
+ * Type guard to check if config is App-based
+ */
+function isAppConfig(config: GitHubClientConfig): config is GitHubAppConfig {
+  return 'appId' in config && 'privateKeyPath' in config && 'installationId' in config;
+}
+
 export class GitHubClient {
   private client: Octokit;
+  private graphqlClient: GitHubGraphQLClient | null = null;
+  private useGraphQL: boolean;
   private retryOptions: RetryOptions;
+  private rateLimitInfo: {
+    limit: number;
+    remaining: number;
+    reset: number;
+  } | null = null;
 
   constructor(config: GitHubClientConfig) {
-    this.client = new Octokit({
-      auth: config.token,
-      baseUrl: config.baseUrl || 'https://api.github.com',
-      userAgent: 'slack-linear-rundown',
-      request: {
-        timeout: 30000, // 30 seconds
-      },
-    });
+    this.useGraphQL = config.useGraphQL ?? false;
+    if (isTokenConfig(config)) {
+      // Token-based authentication (user OAuth tokens)
+      this.client = new Octokit({
+        auth: config.token,
+        baseUrl: config.baseUrl || 'https://api.github.com',
+        userAgent: 'slack-linear-rundown',
+        request: {
+          timeout: 30000, // 30 seconds
+        },
+      });
+
+      // Initialize GraphQL client if enabled (only works with token auth)
+      if (this.useGraphQL) {
+        this.graphqlClient = new GitHubGraphQLClient({
+          token: config.token,
+          baseUrl: config.baseUrl,
+        });
+      }
+    } else if (isAppConfig(config)) {
+      // App installation authentication
+      const privateKeyPath = isAbsolute(config.privateKeyPath)
+        ? config.privateKeyPath
+        : join(process.cwd(), config.privateKeyPath);
+
+      const privateKey = readFileSync(privateKeyPath, 'utf8');
+
+      const app = new App({
+        appId: config.appId,
+        privateKey,
+        ...(config.baseUrl && {
+          Octokit: Octokit.defaults({ baseUrl: config.baseUrl })
+        }),
+      });
+
+      // Get installation-authenticated Octokit instance
+      // Note: This is a synchronous operation that returns a promise-based client
+      // The actual authentication happens lazily on first API call
+      this.client = app.getInstallationOctokit(parseInt(config.installationId)) as unknown as Octokit;
+
+      // Note: GraphQL with App authentication would require additional implementation
+      if (this.useGraphQL) {
+        console.warn('GraphQL mode not yet supported with GitHub App authentication, falling back to REST API');
+        this.useGraphQL = false;
+      }
+    } else {
+      throw new Error('Invalid GitHub client configuration: must provide either token or app credentials');
+    }
 
     this.retryOptions = {
       maxRetries: 3,
@@ -44,7 +111,7 @@ export class GitHubClient {
    */
   async getCurrentUser(): Promise<{ login: string; id: number; node_id: string }> {
     return this.withRetry(async () => {
-      const { data } = await this.client.users.getAuthenticated();
+      const { data } = await this.client.rest.users.getAuthenticated();
       return {
         login: data.login,
         id: data.id,
@@ -77,9 +144,11 @@ export class GitHubClient {
         }
       )) {
         for (const repo of response.data) {
-          const updatedAt = new Date(repo.updated_at);
-          if (updatedAt >= sinceDate) {
-            repositories.push(repo as GitHubRepository);
+          if (repo.updated_at) {
+            const updatedAt = new Date(repo.updated_at);
+            if (updatedAt >= sinceDate) {
+              repositories.push(repo as GitHubRepository);
+            }
           }
         }
       }
@@ -97,31 +166,44 @@ export class GitHubClient {
     username: string,
     options: Partial<GitHubSearchOptions> = {}
   ): Promise<GitHubPullRequest[]> {
-    const since = options.since || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // 30 days ago
     const state = options.state || 'all';
 
     return this.withRetry(async () => {
       const pullRequests: GitHubPullRequest[] = [];
 
-      // Search for PRs authored by user
-      const query = `author:${username} is:pr created:>=${since.toISOString().split('T')[0]}`;
+      // Search for ALL PRs authored by user (no date filter - we want all open PRs)
+      // For closed/merged PRs, we'll fetch recent ones
+      const queries = [
+        `author:${username} is:pr is:open`, // All open PRs
+      ];
 
-      for await (const response of this.client.paginate.iterator(
-        this.client.search.issuesAndPullRequests,
-        {
-          q: query,
-          sort: 'updated',
-          per_page: 100,
-        }
-      )) {
-        for (const item of response.data) {
-          if (item.pull_request) {
-            // Fetch full PR details to get additions/deletions
-            const [owner, repo] = item.repository_url.split('/').slice(-2);
-            const prDetails = await this.getPullRequestDetails(owner, repo, item.number);
+      // If we want closed PRs, search for recently updated closed ones
+      if (state === 'all' || state === 'closed') {
+        // Get closed PRs from the last 90 days (broader than report period)
+        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+        queries.push(`author:${username} is:pr is:closed updated:>=${ninetyDaysAgo.toISOString().split('T')[0]}`);
+      }
 
-            if (state === 'all' || prDetails.state === state) {
-              pullRequests.push(prDetails);
+      for (const query of queries) {
+        for await (const response of this.client.paginate.iterator(
+          this.client.rest.search.issuesAndPullRequests,
+          {
+            q: query,
+            sort: 'updated',
+            order: 'desc',
+            per_page: 100,
+          }
+        )) {
+          for (const item of response.data) {
+            if (item.pull_request) {
+              // Fetch full PR details to get additions/deletions
+              const [owner, repo] = item.repository_url.split('/').slice(-2);
+              const prDetails = await this.getPullRequestDetails(owner, repo, item.number);
+
+              // Avoid duplicates (in case an item appears in both queries)
+              if (!pullRequests.find((pr) => pr.id === prDetails.id)) {
+                pullRequests.push(prDetails);
+              }
             }
           }
         }
@@ -143,7 +225,7 @@ export class GitHubClient {
     pullNumber: number
   ): Promise<GitHubPullRequest> {
     return this.withRetry(async () => {
-      const { data } = await this.client.pulls.get({
+      const { data } = await this.client.rest.pulls.get({
         owner,
         repo,
         pull_number: pullNumber,
@@ -209,30 +291,43 @@ export class GitHubClient {
     username: string,
     options: Partial<GitHubSearchOptions> = {}
   ): Promise<GitHubIssue[]> {
-    const since = options.since || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // 30 days ago
     const state = options.state || 'all';
 
     return this.withRetry(async () => {
       const issues: GitHubIssue[] = [];
 
-      // Search for issues authored or assigned to user (excluding PRs)
-      const query = `involves:${username} is:issue created:>=${since.toISOString().split('T')[0]}`;
+      // Search for ALL issues involving user (no date filter - we want all open issues)
+      // For closed issues, we'll fetch recent ones
+      const queries = [
+        `involves:${username} is:issue is:open`, // All open issues
+      ];
 
-      for await (const response of this.client.paginate.iterator(
-        this.client.search.issuesAndPullRequests,
-        {
-          q: query,
-          sort: 'updated',
-          per_page: 100,
-        }
-      )) {
-        for (const item of response.data) {
-          if (!item.pull_request) {
-            const [owner, repo] = item.repository_url.split('/').slice(-2);
-            const issueDetails = await this.getIssueDetails(owner, repo, item.number);
+      // If we want closed issues, search for recently updated closed ones
+      if (state === 'all' || state === 'closed') {
+        // Get closed issues from the last 90 days (broader than report period)
+        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+        queries.push(`involves:${username} is:issue is:closed updated:>=${ninetyDaysAgo.toISOString().split('T')[0]}`);
+      }
 
-            if (state === 'all' || issueDetails.state === state) {
-              issues.push(issueDetails);
+      for (const query of queries) {
+        for await (const response of this.client.paginate.iterator(
+          this.client.rest.search.issuesAndPullRequests,
+          {
+            q: query,
+            sort: 'updated',
+            order: 'desc',
+            per_page: 100,
+          }
+        )) {
+          for (const item of response.data) {
+            if (!item.pull_request) {
+              const [owner, repo] = item.repository_url.split('/').slice(-2);
+              const issueDetails = await this.getIssueDetails(owner, repo, item.number);
+
+              // Avoid duplicates (in case an item appears in both queries)
+              if (!issues.find((issue) => issue.id === issueDetails.id)) {
+                issues.push(issueDetails);
+              }
             }
           }
         }
@@ -254,7 +349,7 @@ export class GitHubClient {
     issueNumber: number
   ): Promise<GitHubIssue> {
     return this.withRetry(async () => {
-      const { data } = await this.client.issues.get({
+      const { data } = await this.client.rest.issues.get({
         owner,
         repo,
         issue_number: issueNumber,
@@ -312,7 +407,7 @@ export class GitHubClient {
   /**
    * Get reviews given by a user
    * @param username - GitHub username
-   * @param since - Start date for filtering
+   * @param since - Start date for filtering reviews (only for final filtering, not search)
    */
   async getUserReviews(username: string, since?: Date): Promise<GitHubReview[]> {
     const sinceDate = since || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // 30 days ago
@@ -320,14 +415,16 @@ export class GitHubClient {
     return this.withRetry(async () => {
       const reviews: GitHubReview[] = [];
 
-      // Search for PRs reviewed by user
-      const query = `reviewed-by:${username} is:pr created:>=${sinceDate.toISOString().split('T')[0]}`;
+      // Search for PRs reviewed by user - look back 90 days to catch all relevant reviews
+      const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+      const query = `reviewed-by:${username} is:pr updated:>=${ninetyDaysAgo.toISOString().split('T')[0]}`;
 
       for await (const response of this.client.paginate.iterator(
-        this.client.search.issuesAndPullRequests,
+        this.client.rest.search.issuesAndPullRequests,
         {
           q: query,
           sort: 'updated',
+          order: 'desc',
           per_page: 100,
         }
       )) {
@@ -364,7 +461,7 @@ export class GitHubClient {
     pullNumber: number
   ): Promise<GitHubReview[]> {
     return this.withRetry(async () => {
-      const { data } = await this.client.pulls.listReviews({
+      const { data } = await this.client.rest.pulls.listReviews({
         owner,
         repo,
         pull_number: pullNumber,
@@ -396,8 +493,17 @@ export class GitHubClient {
   async getUserActivity(
     username: string,
     since?: Date,
-    until?: Date
+    until?: Date,
+    onProgress?: (message: string) => void
   ): Promise<GitHubUserActivity> {
+    // Use GraphQL client if enabled (much more efficient: ~2-3 queries vs 75+ REST calls)
+    if (this.useGraphQL && this.graphqlClient) {
+      console.log('Using GitHub GraphQL API for user activity (efficient mode)');
+      return this.graphqlClient.getUserActivity(username, since, until, onProgress);
+    }
+
+    // Fall back to REST API
+    console.log('Using GitHub REST API for user activity (legacy mode)');
     const sinceDate = since || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const untilDate = until || new Date();
 
@@ -406,9 +512,11 @@ export class GitHubClient {
       const userInfo = await this.getCurrentUser();
 
       // Fetch all data in parallel
+      // Note: getUserPullRequests and getUserIssues now fetch ALL open items + recent closed items
+      // We filter by date in the categorization step below
       const [pullRequests, issues, reviews, repositories] = await Promise.all([
-        this.getUserPullRequests(username, { since: sinceDate, state: 'all' }),
-        this.getUserIssues(username, { since: sinceDate, state: 'all' }),
+        this.getUserPullRequests(username, { state: 'all' }),
+        this.getUserIssues(username, { state: 'all' }),
         this.getUserReviews(username, sinceDate),
         this.getUserRepositories(username, sinceDate),
       ]);
@@ -457,15 +565,68 @@ export class GitHubClient {
    * Retry wrapper with exponential backoff
    * Handles rate limiting and transient errors
    */
+  /**
+   * Extract and store rate limit information from GitHub API response headers
+   */
+  private updateRateLimitInfo(response: any): void {
+    if (response?.headers) {
+      const headers = response.headers;
+
+      // GitHub provides rate limit info in response headers
+      // See: https://docs.github.com/en/rest/overview/resources-in-the-rest-api#rate-limiting
+      if (headers['x-ratelimit-limit']) {
+        this.rateLimitInfo = {
+          limit: parseInt(headers['x-ratelimit-limit'], 10),
+          remaining: parseInt(headers['x-ratelimit-remaining'], 10),
+          reset: parseInt(headers['x-ratelimit-reset'], 10),
+        };
+
+        // Log warning if getting close to rate limit
+        if (this.rateLimitInfo.remaining < 100) {
+          const resetDate = new Date(this.rateLimitInfo.reset * 1000);
+          console.warn(
+            `GitHub API rate limit warning: ${this.rateLimitInfo.remaining}/${this.rateLimitInfo.limit} remaining. ` +
+            `Resets at ${resetDate.toISOString()}`
+          );
+        }
+
+        // Log info for every call to track usage
+        console.log(
+          `GitHub API rate limit: ${this.rateLimitInfo.remaining}/${this.rateLimitInfo.limit} remaining`
+        );
+      }
+    }
+  }
+
+  /**
+   * Get current rate limit information
+   */
+  public getRateLimitInfo(): typeof this.rateLimitInfo {
+    return this.rateLimitInfo;
+  }
+
   private async withRetry<T>(fn: () => Promise<T>): Promise<T> {
     let lastError: Error | undefined;
     let delay = this.retryOptions.initialDelay;
 
     for (let attempt = 0; attempt <= this.retryOptions.maxRetries; attempt++) {
       try {
-        return await fn();
+        const result = await fn();
+
+        // Extract rate limit info from successful responses
+        // Octokit responses include headers property
+        if (result && typeof result === 'object' && 'headers' in result) {
+          this.updateRateLimitInfo(result);
+        }
+
+        return result;
       } catch (error) {
         lastError = error as Error;
+
+        // Try to extract rate limit info from error response
+        if (error && typeof error === 'object' && 'response' in error) {
+          this.updateRateLimitInfo((error as any).response);
+        }
 
         // Check if error is retryable
         if (!this.isRetryableError(error) || attempt === this.retryOptions.maxRetries) {

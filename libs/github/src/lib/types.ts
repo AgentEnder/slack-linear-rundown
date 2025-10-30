@@ -2,14 +2,48 @@
  * GitHub API types and interfaces
  */
 
-export interface GitHubClientConfig {
+/**
+ * Configuration for GitHub client with token authentication
+ */
+export interface GitHubTokenConfig {
   token: string;
   /**
    * Optional custom GitHub API endpoint (for GitHub Enterprise)
    * Defaults to https://api.github.com
    */
   baseUrl?: string;
+  /**
+   * Use GraphQL API instead of REST API for data fetching
+   * GraphQL is more efficient: 5,000 points/hour vs 5,000 requests/hour
+   * Default: false (uses REST API for backwards compatibility)
+   */
+  useGraphQL?: boolean;
 }
+
+/**
+ * Configuration for GitHub client with App installation authentication
+ */
+export interface GitHubAppConfig {
+  appId: string;
+  privateKeyPath: string;
+  installationId: string;
+  /**
+   * Optional custom GitHub API endpoint (for GitHub Enterprise)
+   * Defaults to https://api.github.com
+   */
+  baseUrl?: string;
+  /**
+   * Use GraphQL API instead of REST API for data fetching
+   * GraphQL is more efficient: 5,000 points/hour vs 5,000 requests/hour
+   * Default: false (uses REST API for backwards compatibility)
+   */
+  useGraphQL?: boolean;
+}
+
+/**
+ * GitHub client configuration - supports either token or App authentication
+ */
+export type GitHubClientConfig = GitHubTokenConfig | GitHubAppConfig;
 
 /**
  * GitHub Repository
@@ -147,6 +181,10 @@ export interface GitHubReview {
   html_url: string;
   pull_request_url: string;
   submitted_at: string;
+  // Enriched PR information for display
+  pull_request_number?: number;
+  pull_request_title?: string;
+  repository?: string; // e.g., "owner/repo"
 }
 
 /**
