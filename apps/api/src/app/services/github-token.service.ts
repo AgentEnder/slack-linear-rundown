@@ -2,10 +2,12 @@
  * GitHub Token Service
  *
  * Handles decryption, refresh, and management of user GitHub OAuth tokens.
+ * Also provides GitHub App installation token configuration as a fallback.
  */
 
 import { User } from '@slack-linear-rundown/database';
 import { decrypt, encrypt, refreshGitHubToken, isGitHubTokenExpired, type GitHubOAuthConfig } from '@slack-linear-rundown/auth';
+import type { GitHubClientConfig } from '@slack-linear-rundown/github';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -28,7 +30,7 @@ export async function getUserGitHubToken(
   // Check if token needs refresh
   const needsRefresh =
     user.github_refresh_token &&
-    isGitHubTokenExpired(user.github_token_expires_at);
+    isGitHubTokenExpired(user.github_token_expires_at || null);
 
   if (needsRefresh) {
     logger.info('GitHub token expired, attempting refresh', {
@@ -135,6 +137,77 @@ export async function getGitHubTokenWithFallback(
   }
 
   logger.warn('No GitHub token available (user not connected and no shared token)', {
+    userId: user.id,
+  });
+
+  return null;
+}
+
+/**
+ * Configuration options for GitHub client
+ */
+export interface GitHubClientOptions {
+  encryptionKey?: string;
+  sharedGitHubToken?: string;
+  githubAppId?: string;
+  githubAppPrivateKeyPath?: string;
+  // Note: Installation ID is retrieved from user.github_installation_id, not passed as option
+}
+
+/**
+ * Get GitHub client configuration with fallback priority:
+ * 1. User's personal GitHub token (if connected)
+ * 2. GitHub App installation token (if configured)
+ * 3. Shared GitHub token (if configured)
+ * 4. None (returns null)
+ *
+ * @param user - User object
+ * @param options - Configuration options including encryption key and fallback credentials
+ * @returns GitHub client configuration or null
+ */
+export async function getGitHubClientConfig(
+  user: User,
+  options: GitHubClientOptions
+): Promise<GitHubClientConfig | null> {
+  // Try user's connected GitHub first
+  if (options.encryptionKey) {
+    const userToken = await getUserGitHubToken(user, options.encryptionKey);
+    if (userToken) {
+      logger.info('Using user-specific GitHub token with GraphQL API', {
+        userId: user.id,
+        githubUsername: user.github_username,
+      });
+      return { token: userToken, useGraphQL: true };
+    }
+  }
+
+  // Fall back to GitHub App installation if configured and user has installation ID
+  if (
+    options.githubAppId &&
+    options.githubAppPrivateKeyPath &&
+    user.github_installation_id
+  ) {
+    logger.info('Using GitHub App installation authentication', {
+      userId: user.id,
+      appId: options.githubAppId,
+      installationId: user.github_installation_id,
+    });
+    return {
+      appId: options.githubAppId,
+      privateKeyPath: options.githubAppPrivateKeyPath,
+      installationId: user.github_installation_id,
+    };
+  }
+
+  // Fall back to shared token if available
+  if (options.sharedGitHubToken) {
+    logger.info('Using shared GitHub token with GraphQL API (user has not connected GitHub)', {
+      userId: user.id,
+    });
+    return { token: options.sharedGitHubToken, useGraphQL: true };
+  }
+
+  logger.warn('No GitHub authentication available', {
     userId: user.id,
   });
 

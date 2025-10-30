@@ -26,17 +26,21 @@ export interface CategorizedIssues {
 /**
  * Upserts a Linear issue into the database
  * Updates last_synced_at for existing issues
+ *
+ * Note: With SQLite, upsert doesn't always return the full instance with ID populated.
+ * We need to fetch the issue after upsert to ensure we have the correct ID.
  */
 export async function upsertIssue(linearIssue: LinearIssue): Promise<Issue> {
   const now = new Date();
 
-  const [issue] = await Issue.upsert({
+  await Issue.upsert({
     linear_id: linearIssue.id,
     identifier: linearIssue.identifier,
     title: linearIssue.title,
     description: linearIssue.description || null,
     priority: linearIssue.priority || null,
     estimate: linearIssue.estimate || null,
+    due_date: linearIssue.dueDate || null,
     state_id: linearIssue.state?.id || null,
     state_name: linearIssue.state?.name || null,
     state_type: linearIssue.state?.type || null,
@@ -56,11 +60,21 @@ export async function upsertIssue(linearIssue: LinearIssue): Promise<Issue> {
     conflictFields: ['linear_id'],
   });
 
+  // Fetch the issue to ensure we have the correct ID
+  const issue = await Issue.findOne({
+    where: { linear_id: linearIssue.id },
+  });
+
+  if (!issue) {
+    throw new Error(`Failed to upsert issue ${linearIssue.identifier} (${linearIssue.id})`);
+  }
+
   return issue;
 }
 
 /**
- * Creates a user issue snapshot for tracking
+ * Creates or updates a user issue snapshot for tracking
+ * Uses upsert to avoid foreign key constraint errors on re-generation
  */
 export async function createSnapshot(params: {
   userId: number;
@@ -72,7 +86,7 @@ export async function createSnapshot(params: {
   stateTypeSnapshot?: string;
   prioritySnapshot?: number;
 }): Promise<UserIssueSnapshot> {
-  return await UserIssueSnapshot.create({
+  const [snapshot] = await UserIssueSnapshot.upsert({
     user_id: params.userId,
     issue_id: params.issueId,
     snapshot_date: params.snapshotDate,
@@ -81,7 +95,11 @@ export async function createSnapshot(params: {
     category: params.category,
     state_type_snapshot: params.stateTypeSnapshot,
     priority_snapshot: params.prioritySnapshot,
+  }, {
+    conflictFields: ['user_id', 'issue_id', 'snapshot_date'],
   });
+
+  return snapshot;
 }
 
 /**

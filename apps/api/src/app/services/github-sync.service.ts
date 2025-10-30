@@ -69,6 +69,9 @@ export async function upsertRepository(
 
 /**
  * Upserts a GitHub pull request into the database
+ *
+ * Note: With SQLite, upsert doesn't always return the full instance with ID populated.
+ * We need to fetch the PR after upsert to ensure we have the correct ID.
  */
 export async function upsertPullRequest(
   githubPR: GitHubPRType
@@ -97,7 +100,7 @@ export async function upsertPullRequest(
     },
   });
 
-  const [pr] = await GitHubPullRequest.upsert(
+  await GitHubPullRequest.upsert(
     {
       github_id: String(githubPR.id),
       repository_id: repository.id,
@@ -119,6 +122,10 @@ export async function upsertPullRequest(
       updated_at: new Date(githubPR.updated_at),
       merged_at: githubPR.merged_at ? new Date(githubPR.merged_at) : null,
       closed_at: githubPR.closed_at ? new Date(githubPR.closed_at) : null,
+      // Activity tracking: use updated_at as last activity timestamp
+      // GitHub's updated_at reflects any activity (commits, comments, reviews, etc.)
+      last_activity_at: new Date(githubPR.updated_at),
+      activity_count: 0, // TODO: Could be calculated from timeline events in future
       first_synced_at: now,
       last_synced_at: now,
     },
@@ -127,11 +134,23 @@ export async function upsertPullRequest(
     }
   );
 
+  // Fetch the PR to ensure we have the correct ID
+  const pr = await GitHubPullRequest.findOne({
+    where: { github_id: String(githubPR.id) },
+  });
+
+  if (!pr) {
+    throw new Error(`Failed to upsert pull request #${githubPR.number} (${githubPR.id})`);
+  }
+
   return pr;
 }
 
 /**
  * Upserts a GitHub issue into the database
+ *
+ * Note: With SQLite, upsert doesn't always return the full instance with ID populated.
+ * We need to fetch the issue after upsert to ensure we have the correct ID.
  */
 export async function upsertIssue(
   githubIssue: GitHubIssueType
@@ -160,7 +179,7 @@ export async function upsertIssue(
     },
   });
 
-  const [issue] = await GitHubIssue.upsert(
+  await GitHubIssue.upsert(
     {
       github_id: String(githubIssue.id),
       repository_id: repository.id,
@@ -173,7 +192,7 @@ export async function upsertIssue(
       author_github_id: String(githubIssue.user.id),
       assignee_github_login: githubIssue.assignee?.login || null,
       assignee_github_id: githubIssue.assignee ? String(githubIssue.assignee.id) : null,
-      labels: JSON.stringify(githubIssue.labels.map((l) => l.name)),
+      labels: JSON.stringify(githubIssue.labels.map((l: { name: string }) => l.name)),
       created_at: new Date(githubIssue.created_at),
       updated_at: new Date(githubIssue.updated_at),
       closed_at: githubIssue.closed_at ? new Date(githubIssue.closed_at) : null,
@@ -185,11 +204,23 @@ export async function upsertIssue(
     }
   );
 
+  // Fetch the issue to ensure we have the correct ID
+  const issue = await GitHubIssue.findOne({
+    where: { github_id: String(githubIssue.id) },
+  });
+
+  if (!issue) {
+    throw new Error(`Failed to upsert issue #${githubIssue.number} (${githubIssue.id})`);
+  }
+
   return issue;
 }
 
 /**
  * Upserts a GitHub code review into the database
+ *
+ * Note: With SQLite, upsert doesn't always return the full instance with ID populated.
+ * We need to fetch the review after upsert to ensure we have the correct ID.
  */
 export async function upsertReview(
   githubReview: GitHubReview,
@@ -197,7 +228,7 @@ export async function upsertReview(
 ): Promise<GitHubCodeReview> {
   const now = new Date();
 
-  const [review] = await GitHubCodeReview.upsert(
+  await GitHubCodeReview.upsert(
     {
       github_id: String(githubReview.id),
       pr_id: prId,
@@ -213,6 +244,15 @@ export async function upsertReview(
       conflictFields: ['github_id'],
     }
   );
+
+  // Fetch the review to ensure we have the correct ID
+  const review = await GitHubCodeReview.findOne({
+    where: { github_id: String(githubReview.id) },
+  });
+
+  if (!review) {
+    throw new Error(`Failed to upsert review ${githubReview.id}`);
+  }
 
   return review;
 }
@@ -509,6 +549,42 @@ export async function getUserIssuesByCategory(
   });
 
   return issues;
+}
+
+/**
+ * Transform database GitHubCodeReview to API GitHubReview format
+ */
+export function transformReviewToAPIFormat(review: GitHubCodeReview): any {
+  const plain = review.get({ plain: true }) as any;
+
+  // Enrich with PR and repository information if available
+  // Check plain object since .get({ plain: true }) converts associations
+  if (plain.pull_request) {
+    const pr = plain.pull_request;
+    const repo = pr.repository;
+
+    return {
+      id: parseInt(plain.github_id, 10) || 0,
+      node_id: plain.github_id,
+      user: {
+        login: plain.reviewer_github_login,
+        id: parseInt(plain.reviewer_github_id || '0', 10),
+        node_id: plain.reviewer_github_id || '',
+      },
+      body: plain.body,
+      state: plain.state,
+      html_url: plain.html_url || `https://github.com/${repo?.full_name || 'unknown'}/pull/${pr.number}`,
+      pull_request_url: plain.pull_request_url || `https://github.com/${repo?.full_name || 'unknown'}/pull/${pr.number}`,
+      submitted_at: plain.submitted_at,
+      // Enriched fields
+      pull_request_number: pr.number,
+      pull_request_title: pr.title,
+      repository: repo?.full_name || 'unknown',
+    };
+  }
+
+  // Fallback if PR data not loaded (shouldn't happen with proper includes)
+  return plain;
 }
 
 /**

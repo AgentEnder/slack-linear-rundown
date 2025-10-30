@@ -5,7 +5,11 @@
  * Provides visibility into when data was last refreshed
  */
 
-import { SyncStatus, SyncType, SyncStatusValue } from '@slack-linear-rundown/database';
+import {
+  SyncStatus,
+  SyncType,
+  SyncStatusValue,
+} from '@slack-linear-rundown/database';
 import { logger } from '../utils/logger';
 
 export interface SyncMetadata {
@@ -34,12 +38,26 @@ export interface SyncStatusInfo {
 export async function startSync(syncType: SyncType): Promise<void> {
   const now = new Date();
 
-  await SyncStatus.upsert({
-    sync_type: syncType,
+  // Find or create the sync status record
+  const [syncStatus] = await SyncStatus.findOrCreate({
+    where: { sync_type: syncType },
+    defaults: {
+      sync_type: syncType,
+      status: 'in_progress',
+      last_started_at: now,
+      total_runs: 0,
+      success_count: 0,
+      failure_count: 0,
+    },
+  });
+
+  // Update the record with new status and increment total_runs
+  await syncStatus.update({
     status: 'in_progress',
     last_started_at: now,
-    total_runs: SyncStatus.sequelize!.literal('total_runs + 1') as any,
   });
+
+  await syncStatus.increment({ total_runs: 1 });
 
   logger.info(`Started ${syncType} sync`, { syncType, startedAt: now });
 }
@@ -53,47 +71,92 @@ export async function completeSync(
 ): Promise<void> {
   const now = new Date();
 
+  // Find or create the sync status record
+  const [syncStatus] = await SyncStatus.findOrCreate({
+    where: { sync_type: syncType },
+    defaults: {
+      sync_type: syncType,
+      status: 'success',
+      last_completed_at: now,
+      last_success_at: now,
+      total_runs: 0,
+      success_count: 1,
+      failure_count: 0,
+      last_error_message: null,
+      metadata: metadata ? JSON.stringify(metadata) : null,
+    },
+  });
+
+  // Update the record
   const updates: any = {
-    sync_type: syncType,
     status: 'success',
     last_completed_at: now,
     last_success_at: now,
     last_error_message: null,
-    success_count: SyncStatus.sequelize!.literal('success_count + 1') as any,
   };
 
   if (metadata) {
     updates.metadata = JSON.stringify(metadata);
   }
 
-  await SyncStatus.upsert(updates);
+  await syncStatus.update(updates);
+  await syncStatus.increment({ success_count: 1 });
 
-  logger.info(`Completed ${syncType} sync`, { syncType, completedAt: now, metadata });
+  logger.info(`Completed ${syncType} sync`, {
+    syncType,
+    completedAt: now,
+    metadata,
+  });
 }
 
 /**
  * Mark a sync as failed
  */
-export async function failSync(syncType: SyncType, error: Error | string): Promise<void> {
+export async function failSync(
+  syncType: SyncType,
+  error: Error | string
+): Promise<void> {
   const now = new Date();
   const errorMessage = typeof error === 'string' ? error : error.message;
 
-  await SyncStatus.upsert({
-    sync_type: syncType,
+  // Find or create the sync status record
+  const [syncStatus] = await SyncStatus.findOrCreate({
+    where: { sync_type: syncType },
+    defaults: {
+      sync_type: syncType,
+      status: 'failed',
+      last_completed_at: now,
+      last_failed_at: now,
+      last_error_message: errorMessage,
+      total_runs: 0,
+      success_count: 0,
+      failure_count: 1,
+    },
+  });
+
+  // Update the record
+  await syncStatus.update({
     status: 'failed',
     last_completed_at: now,
     last_failed_at: now,
     last_error_message: errorMessage,
-    failure_count: SyncStatus.sequelize!.literal('failure_count + 1') as any,
   });
 
-  logger.error(`Failed ${syncType} sync`, { syncType, failedAt: now, error: errorMessage });
+  await syncStatus.increment({ failure_count: 1 });
+
+  logger.error(`Failed ${syncType} sync`, {
+    syncType,
+    failedAt: now,
+    error: errorMessage,
+  });
 }
 
 /**
  * Get sync status for a specific sync type
  */
-export async function getSyncStatus(syncType: SyncType): Promise<SyncStatusInfo | null> {
+export async function getSyncStatus(
+  syncType: SyncType
+): Promise<SyncStatusInfo | null> {
   const syncStatus = await SyncStatus.findOne({
     where: { sync_type: syncType },
   });
@@ -207,7 +270,9 @@ export interface FormattedSyncStatus {
   lastError: string | null;
 }
 
-export async function getFormattedSyncStatuses(): Promise<FormattedSyncStatus[]> {
+export async function getFormattedSyncStatuses(): Promise<
+  FormattedSyncStatus[]
+> {
   const statuses = await getAllSyncStatuses();
 
   return statuses.map((status) => {

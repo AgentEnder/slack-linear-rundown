@@ -325,10 +325,10 @@ export async function persistCorrelations(matches: CorrelationMatch[]): Promise<
         });
       } else {
         // Update if confidence is higher
-        const currentConfidence = link.confidence;
+        const currentConfidence = link.confidence as ConfidenceLevel;
         const newConfidence = match.confidence;
 
-        const confidenceOrder = { high: 3, medium: 2, low: 1 };
+        const confidenceOrder: Record<ConfidenceLevel, number> = { high: 3, medium: 2, low: 1 };
         if (confidenceOrder[newConfidence] > confidenceOrder[currentConfidence]) {
           await link.update({
             link_type: match.linkType,
