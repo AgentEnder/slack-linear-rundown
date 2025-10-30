@@ -1,4 +1,4 @@
-import { QueryInterface, DataTypes } from 'sequelize';
+import { MigrationContext } from '../lib/migrator.js';
 
 /**
  * Migration: Add GitHub OAuth Token Fields to User Table
@@ -6,7 +6,7 @@ import { QueryInterface, DataTypes } from 'sequelize';
  * Adds fields to store user-specific GitHub OAuth tokens for the GitHub App integration.
  * Tokens are encrypted at rest using the application's ENCRYPTION_KEY.
  */
-export async function up(queryInterface: QueryInterface): Promise<void> {
+export async function up({ queryInterface, DataTypes }: MigrationContext): Promise<void> {
   await queryInterface.addColumn('User', 'github_access_token', {
     type: DataTypes.TEXT,
     allowNull: true,
@@ -43,7 +43,7 @@ export async function up(queryInterface: QueryInterface): Promise<void> {
   });
 }
 
-export async function down(queryInterface: QueryInterface): Promise<void> {
+export async function down({ queryInterface }: MigrationContext): Promise<void> {
   await queryInterface.removeIndex('User', 'idx_user_github_connected_at');
   await queryInterface.removeColumn('User', 'github_scopes');
   await queryInterface.removeColumn('User', 'github_connected_at');

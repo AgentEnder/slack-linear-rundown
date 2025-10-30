@@ -14,6 +14,7 @@
  */
 
 import { MigrationContext } from '../lib/migrator.js';
+import { Op } from 'sequelize';
 
 export async function up({ queryInterface, DataTypes }: MigrationContext): Promise<void> {
   // Add GitHub fields to User table
@@ -732,14 +733,14 @@ export async function up({ queryInterface, DataTypes }: MigrationContext): Promi
     name: 'idx_issue_gh_link_unique_pr',
     unique: true,
     where: {
-      github_pr_id: { [DataTypes.Op.ne]: null },
+      github_pr_id: { [Op.ne]: null },
     },
   });
   await queryInterface.addIndex('IssueGitHubLink', ['issue_id', 'github_issue_id'], {
     name: 'idx_issue_gh_link_unique_issue',
     unique: true,
     where: {
-      github_issue_id: { [DataTypes.Op.ne]: null },
+      github_issue_id: { [Op.ne]: null },
     },
   });
 }
