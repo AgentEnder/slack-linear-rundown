@@ -12,6 +12,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@slack-linear-rundown/shared-types": "workspace:*"
+    "@slack-linear-rundown/shared-types": "workspace:*",
+    "@slack-linear-rundown/utils": "workspace:*"
   }
 }

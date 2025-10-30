@@ -16,7 +16,9 @@
     }
   },
   "dependencies": {
+    "@octokit/graphql": "^9.0.2",
     "@octokit/rest": "^22.0.0",
+    "octokit": "^5.0.4",
     "tslib": "^2.3.0"
   }
 }

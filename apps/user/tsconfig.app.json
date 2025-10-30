@@ -30,6 +30,9 @@
   "include": ["src/**/*.js", "src/**/*.jsx", "src/**/*.ts", "src/**/*.tsx"],
   "references": [
     {
+      "path": "../../libs/ui-components/tsconfig.lib.json"
+    },
+    {
       "path": "../../libs/auth-client/tsconfig.lib.json"
     }
   ]

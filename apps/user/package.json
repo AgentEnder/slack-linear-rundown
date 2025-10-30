@@ -6,6 +6,7 @@
     "name": "user"
   },
   "dependencies": {
-    "@slack-linear-rundown/auth-client": "workspace:*"
+    "@slack-linear-rundown/auth-client": "workspace:*",
+    "@slack-linear-rundown/ui-components": "workspace:*"
   }
 }
