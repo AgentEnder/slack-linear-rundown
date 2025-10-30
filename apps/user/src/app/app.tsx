@@ -10,6 +10,11 @@ import { CompletedIssues } from './pages/CompletedIssues';
 import { StartedIssues } from './pages/StartedIssues';
 import { UpdatedIssues } from './pages/UpdatedIssues';
 import { OpenIssues } from './pages/OpenIssues';
+import { Wins } from './pages/Wins';
+import { Priorities } from './pages/Priorities';
+import { PRs } from './pages/PRs';
+import { WeeklyReport } from './pages/WeeklyReport';
+import { Settings } from './pages/Settings';
 import { Login } from './pages/Login';
 import './app.css';
 
@@ -33,12 +38,17 @@ function AppContent() {
       <Navigation />
       <main className="app-main">
         <Routes>
-          <Route path="/" element={<Navigate to="/completed" replace />} />
+          <Route path="/" element={<Navigate to="/wins" replace />} />
+          <Route path="/wins" element={<Wins />} />
+          <Route path="/priorities" element={<Priorities />} />
+          <Route path="/prs" element={<PRs />} />
+          <Route path="/report/weekly" element={<WeeklyReport />} />
           <Route path="/completed" element={<CompletedIssues />} />
           <Route path="/started" element={<StartedIssues />} />
           <Route path="/updated" element={<UpdatedIssues />} />
           <Route path="/open" element={<OpenIssues />} />
-          <Route path="*" element={<Navigate to="/completed" replace />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to="/wins" replace />} />
         </Routes>
       </main>
     </div>

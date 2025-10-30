@@ -24,6 +24,46 @@ export function Navigation() {
 
         <div className="nav-links">
           <NavLink
+            to="/wins"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            <span className="nav-icon">🎉</span>
+            <span className="nav-text">Wins</span>
+          </NavLink>
+
+          <NavLink
+            to="/priorities"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            <span className="nav-icon">🎯</span>
+            <span className="nav-text">Priorities</span>
+          </NavLink>
+
+          <NavLink
+            to="/prs"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            <span className="nav-icon">🔨</span>
+            <span className="nav-text">PRs</span>
+          </NavLink>
+
+          <NavLink
+            to="/report/weekly"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            <span className="nav-icon">📊</span>
+            <span className="nav-text">Weekly Report</span>
+          </NavLink>
+
+          <NavLink
             to="/completed"
             className={({ isActive }) =>
               isActive ? 'nav-link active' : 'nav-link'
@@ -34,26 +74,6 @@ export function Navigation() {
           </NavLink>
 
           <NavLink
-            to="/started"
-            className={({ isActive }) =>
-              isActive ? 'nav-link active' : 'nav-link'
-            }
-          >
-            <span className="nav-icon">🔄</span>
-            <span className="nav-text">Started</span>
-          </NavLink>
-
-          <NavLink
-            to="/updated"
-            className={({ isActive }) =>
-              isActive ? 'nav-link active' : 'nav-link'
-            }
-          >
-            <span className="nav-icon">📝</span>
-            <span className="nav-text">Updated</span>
-          </NavLink>
-
-          <NavLink
             to="/open"
             className={({ isActive }) =>
               isActive ? 'nav-link active' : 'nav-link'
@@ -61,6 +81,16 @@ export function Navigation() {
           >
             <span className="nav-icon">📋</span>
             <span className="nav-text">Open</span>
+          </NavLink>
+
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              isActive ? 'nav-link active' : 'nav-link'
+            }
+          >
+            <span className="nav-icon">⚙️</span>
+            <span className="nav-text">Settings</span>
           </NavLink>
         </div>
 

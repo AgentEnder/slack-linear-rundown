@@ -10,6 +10,7 @@ export interface Issue {
   description?: string;
   priority?: number;
   estimate?: number;
+  due_date?: string;
   state_id?: string;
   state_name?: string;
   state_type?: string;
