@@ -4,21 +4,6 @@
   "include": [],
   "references": [
     {
-      "path": "../../libs/github"
-    },
-    {
-      "path": "../../libs/slack"
-    },
-    {
-      "path": "../../libs/linear"
-    },
-    {
-      "path": "../../libs/database"
-    },
-    {
-      "path": "../../libs/auth"
-    },
-    {
       "path": "./tsconfig.app.json"
     }
   ]

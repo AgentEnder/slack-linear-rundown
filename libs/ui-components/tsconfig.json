@@ -3,12 +3,6 @@
   "include": [],
   "references": [
     {
-      "path": "../utils"
-    },
-    {
-      "path": "../shared-types"
-    },
-    {
       "path": "./tsconfig.lib.json"
     }
   ],
