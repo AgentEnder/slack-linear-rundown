@@ -101,6 +101,9 @@ importers:
       '@nx/vite':
         specifier: 22.6.3
         version: 22.6.3(@babel/traverse@7.28.5)(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20))(nx@22.6.3(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20)))(typescript@5.9.3)(vite@7.1.12(@types/node@20.19.9)(jiti@2.4.2)(terser@5.44.0)(tsx@4.20.6)(yaml@2.8.1))(vitest@4.1.2)
+      '@nx/vitest':
+        specifier: 22.6.3
+        version: 22.6.3(@babel/traverse@7.28.5)(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20))(nx@22.6.3(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20)))(typescript@5.9.3)(vite@7.1.12(@types/node@20.19.9)(jiti@2.4.2)(terser@5.44.0)(tsx@4.20.6)(yaml@2.8.1))(vitest@4.1.2)
       '@nx/web':
         specifier: 22.6.3
         version: 22.6.3(@babel/traverse@7.28.5)(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20))(nx@22.6.3(@swc-node/register@1.11.1(@emnapi/core@1.6.0)(@emnapi/runtime@1.6.0)(@swc/core@1.15.8(@swc/helpers@0.5.20))(@swc/types@0.1.25)(typescript@5.9.3))(@swc/core@1.15.8(@swc/helpers@0.5.20)))
@@ -3962,9 +3965,6 @@ packages:
   flat@5.0.2:
     resolution: {integrity: sha512-b6suED+5/3rTpUBdG1gupIl8MPFCAMA0QXwmljLhvCUKcUvdE4gWky9zpuGCcXHOsz4J9wPGNWq6OKpmIzz3hQ==}
     hasBin: true
-
-  flatted@3.3.3:
-    resolution: {integrity: sha512-GX+ysw4PBCz0PzosHDepZGANEuFCMLrnRTiEy9McGjmkCQYwRq4A/X786G/fjM/+OjsWSU1ZrY5qyARZmO/uwg==}
 
   flatted@3.4.2:
     resolution: {integrity: sha512-PjDse7RzhcPkIJwy5t7KPWQSZ9cAbzQXcafsetQoD7sOJRQlGikNbx7yZp2OotDnJyrDcbyRq3Ttb18iYOqkxA==}
@@ -10612,12 +10612,10 @@ snapshots:
 
   flat-cache@4.0.1:
     dependencies:
-      flatted: 3.3.3
+      flatted: 3.4.2
       keyv: 4.5.4
 
   flat@5.0.2: {}
-
-  flatted@3.3.3: {}
 
   flatted@3.4.2: {}
 
