@@ -63,3 +63,4 @@ vitest.config.*.timestamp*
 
 # API schemas (downloaded for reference)
 linear-schema.graphql
+.claude/worktrees
